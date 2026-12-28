@@ -4,8 +4,8 @@
 
 ## 설치
 
-GitHub의 **Actions** 탭 → 가장 최근 빌드 → 아래쪽 **Artifacts**의 `Memo-Installer`를 내려받아 압축을 풀고 실행합니다.
-저장공간을 아끼려고 가장 최근 설치 파일 하나만 남기며, 90일 동안 받을 수 있습니다. 기한이 지나면 Actions에서 **Run workflow**로 다시 만듭니다.
+[릴리즈 페이지](https://github.com/susu418/memo/releases/latest)에서 `Memo-Setup-버전.exe`를 내려받아 실행합니다. 저장소가 비공개라 GitHub에 로그인해야 보입니다.
+`main`에 병합하면 새 설치 파일이 자동으로 올라가고, 가장 최근 것 하나만 남습니다.
 코드 서명이 없어 "Windows의 PC 보호" 창이 뜰 수 있습니다. 이때는 **추가 정보 → 실행**을 누릅니다.
 
 ## 기능
