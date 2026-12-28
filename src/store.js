@@ -121,8 +121,9 @@ class Store {
   get(id) { return this.notes.find((n) => n.id === id); }
 
   create(props = {}) {
-    // 새 메모는 색을 순서대로 돌아가며 쓴다
-    const color = COLORS[(COLORS.indexOf(this.settings.lastColor) + 1) % COLORS.length];
+    // 새 메모는 색을 순서대로 돌아가며 쓰고, 진행 중인 메모가 없으면 기본색(노랑)부터 다시 시작한다
+    const active = this.notes.some((n) => !n.doneAt && !n.deletedAt);
+    const color = active ? COLORS[(COLORS.indexOf(this.settings.lastColor) + 1) % COLORS.length] : COLORS[0];
     this.settings.lastColor = color;
     const n = normalize({ color, ...props });
     this.notes.push(n);

@@ -39,7 +39,9 @@ function card(n) {
     const check = el('input', { type: 'checkbox', className: 'check', checked: !!n.doneAt, title: n.doneAt ? '다시 진행' : '완료 처리', onchange: () => memo.done(n.id, check.checked) });
     check.setAttribute('aria-label', `완료: ${name}`);
     box.append(check, el('button', { className: 'main', title: '메모 열기', onclick: () => memo.open(n.id) }, ...parts),
-      el('div', { className: 'acts' }, el('button', { textContent: '삭제', onclick: () => memo.trash(n.id) })));
+      el('div', { className: 'acts' },
+        ...(tab === 'done' ? [el('button', { textContent: '복구', title: '진행 중으로 되돌리기', onclick: () => memo.done(n.id, false) })] : []),
+        el('button', { textContent: '삭제', onclick: () => memo.trash(n.id) })));
   }
   return box;
 }

@@ -116,6 +116,17 @@ test('새 메모 색은 순서대로 돌고, 색을 직접 바꿔도 순서는 �
   r.flush();
 });
 
+test('진행 중인 메모가 하나도 없으면 새 메모는 노랑부터 시작한다', () => {
+  const s = new Store(dir());
+  const [a, b] = [s.create(), s.create()];
+  s.setDone(a.id, true);
+  assert.equal(s.create().color, 'pink'); // 진행 중인 메모가 남아 있으면 순서대로
+  for (const n of s.notes) s.setDone(n.id, true);
+  s.trash(b.id);
+  assert.deepEqual([s.create().color, s.create().color], ['yellow', 'green']);
+  s.flush();
+});
+
 test('서식 구간은 저장되고, 잘못된 구간은 버린다', () => {
   const s = new Store(dir());
   const n = s.create();
