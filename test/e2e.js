@@ -88,10 +88,10 @@ const giveUp = setTimeout(() => { console.error('전체 시간 초과'); process
       for (const h of holders) h.dataset.color = color;
       for (const e of document.querySelectorAll('body *')) {
         if (!e.checkVisibility() || e.matches('.swatch, .check')) continue;
-        const input = e.matches('input, textarea');
+        const input = e.matches('input, .rich.empty');
         if (!input && ![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) continue;
         const bg = background(e);
-        for (const pseudo of input && e.placeholder ? [null, '::placeholder'] : [null]) {
+        for (const pseudo of e.matches('.rich.empty') ? ['::before'] : input && e.placeholder ? [null, '::placeholder'] : [null]) {
           const fg = lum(over(rgba(getComputedStyle(e, pseudo).color), bg));
           const b = lum(bg);
           const ratio = (Math.max(fg, b) + 0.05) / (Math.min(fg, b) + 0.05);
@@ -184,7 +184,7 @@ const giveUp = setTimeout(() => { console.error('전체 시간 초과'); process
   });
   await note.click('#body');
   await note.keyboard.press('Control+V');
-  await until(async () => (await note.inputValue('#body')).includes('합계'), '글자 우선');
+  await until(async () => (await note.textContent('#body')).includes('합계'), '글자 우선');
   assert.equal(await note.locator('.image').count(), 2);
   // 이미지가 아닌 파일은 거절하고 안내
   await note.setInputFiles('#file', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('not an image') });
@@ -197,6 +197,53 @@ const giveUp = setTimeout(() => { console.error('전체 시간 초과'); process
   await note.locator('.image').nth(1).hover();
   await note.locator('.image .del').nth(1).click();
   await until(() => fs.readdirSync(path.join(data, 'images')).length === 1, '이미지 삭제');
+
+  // 서식: 본문과 할 일에 적용되고, 줄바꿈·나누기·재실행 후에도 유지된다
+  const model = () => note.evaluate(() => ({ body: note.body, marks: note.bodyMarks, todos: note.todos }));
+  await note.fill('#body', '');
+  await note.click('#body');
+  await note.keyboard.type('기한 ');
+  await note.click('[data-cmd=bold]');
+  assert.equal(await note.getAttribute('[data-cmd=bold]', 'aria-pressed'), 'true');
+  await note.keyboard.type('엄수');
+  await note.keyboard.press('Control+B');
+  await note.keyboard.press('Enter');
+  await note.keyboard.press('Enter');
+  await note.keyboard.type('둘째 줄');
+  await note.keyboard.press('Shift+Home');
+  await note.keyboard.press('Control+I');
+  await note.click('[data-cmd=underline]');
+  await until(async () => (await model()).marks.length === 2, '서식 적용');
+  assert.deepEqual(await model().then((m) => [m.body, m.marks]), ['기한 엄수\n\n둘째 줄', [[3, 3, 1], [7, 4, 6]]]);
+  await note.keyboard.press('End');
+  await app.evaluate(({ clipboard }) => clipboard.writeText('\r\n<i>셋째</i>\r\n넷째'));
+  await note.keyboard.press('Control+V');
+  assert.equal((await model()).body, '기한 엄수\n\n둘째 줄\n<i>셋째</i>\n넷째');
+  const todo = note.locator('.todo .rich').nth(1); // 신고서 검토
+  await todo.click();
+  await note.keyboard.press('End');
+  await note.keyboard.press('Shift+Home');
+  await note.keyboard.press('Control+B');
+  await note.keyboard.press('Home');
+  for (let i = 0; i < 3; i++) await note.keyboard.press('ArrowRight');
+  await note.keyboard.press('Enter');
+  const split = (await model()).todos.slice(1, 3);
+  assert.deepEqual(split, [{ text: '신고서', done: false, marks: [[0, 3, 1]] }, { text: ' 검토', done: false, marks: [[0, 3, 1]] }]);
+  await note.evaluate(() => { document.querySelector('main').scrollTop = 0; });
+  await shot(note, 'image-format');
+  await shot(list, 'image-format-list');
+  const before = await model();
+
+  // 새 메모 색상 순환 (첫 메모 노랑, 두 번째 초록 다음)
+  for (const color of ['pink', 'purple', 'blue', 'gray', 'white', 'yellow', 'green']) {
+    const old = new Set(app.windows());
+    await list.click('#new');
+    await until(() => notesOf(app).some((w) => !old.has(w)), '새 메모 창');
+    const fresh = notesOf(app).find((w) => !old.has(w));
+    await until(async () => (await fresh.getAttribute('body', 'data-color')) === color, `새 메모 색상 ${color}`);
+    await clickAndClose(fresh, '#close');
+    await until(() => notesOf(app).length === 1, '빈 메모 닫기');
+  }
 
   // 모니터 구성별 위치: 두 번째 모니터에 놓고, 뽑았다가 다시 연결하면 제자리로
   const setDisplays = (n) => app.evaluate(({ screen }, count) => {
@@ -239,6 +286,10 @@ const giveUp = setTimeout(() => { console.error('전체 시간 초과'); process
   const size = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('note.html')).getSize());
   assert.ok(near(size, 420, 460), `재실행 후 크기 복원 (${size})`);
   await until(() => note.evaluate(() => document.querySelector('.image img')?.naturalWidth > 0), '재실행 후 이미지 복원');
+  const after = await model();
+  assert.deepEqual([after.body, after.marks, after.todos.length], [before.body, before.marks, before.todos.length]);
+  assert.deepEqual(after.todos[1], before.todos[1]);
+  assert.equal((await note.locator("#body b").textContent()).trim(), "엄수");
   assert.equal(await note.locator('.todo.done').count(), 1);
   assert.equal(await note.getAttribute('body', 'data-color'), 'green');
 

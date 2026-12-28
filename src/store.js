@@ -9,16 +9,32 @@ const { Images, isImageName } = require('./images');
 const COLORS = ['yellow', 'green', 'pink', 'purple', 'blue', 'gray', 'white'];
 const TRASH_DAYS = 30;
 const DAY = 86400000;
-const DEFAULT_SETTINGS = { fontSize: 14, lastColor: 'yellow' };
+const DEFAULT_SETTINGS = { fontSize: 14, lastColor: 'white' };
 
 const isTime = (v) => v === null || (typeof v === 'number' && Number.isFinite(v));
-const cleanTodos = (v) =>
-  v.filter((t) => t && typeof t.text === 'string').map((t) => ({ text: t.text, done: t.done === true }));
+
+// 서식 구간 [시작, 길이, 서식(1~7)]: 글자 범위를 벗어나거나 겹치는 값은 버린다
+function cleanMarks(marks, length) {
+  let end = 0;
+  return (Array.isArray(marks) ? marks : []).filter((m) => {
+    if (!Array.isArray(m) || m.length !== 3 || !m.every(Number.isInteger)) return false;
+    const [start, size, format] = m;
+    if (start < end || size < 1 || start + size > length || format < 1 || format > 7) return false;
+    end = start + size;
+    return true;
+  });
+}
+
+const cleanTodos = (v) => v.filter((t) => t && typeof t.text === 'string').map((t) => {
+  const marks = cleanMarks(t.marks, t.text.length);
+  return { text: t.text, done: t.done === true, ...(marks.length && { marks }) };
+});
 
 // 화면에서 바꿀 수 있는 항목과 검사 규칙
 const EDITABLE = {
   title: (v) => typeof v === 'string',
   body: (v) => typeof v === 'string',
+  bodyMarks: Array.isArray,
   color: (v) => COLORS.includes(v),
   pinned: (v) => typeof v === 'boolean',
   due: isTime,
@@ -28,7 +44,7 @@ const EDITABLE = {
 function normalize(raw) {
   const n = {
     id: typeof raw.id === 'string' ? raw.id : randomUUID(),
-    title: '', body: '', todos: [], color: 'yellow', pinned: false,
+    title: '', body: '', bodyMarks: [], todos: [], color: 'yellow', pinned: false,
     due: null, notified: raw.notified === true,
     doneAt: isTime(raw.doneAt) ? raw.doneAt : null,
     deletedAt: isTime(raw.deletedAt) ? raw.deletedAt : null,
@@ -41,6 +57,7 @@ function normalize(raw) {
   };
   for (const [k, ok] of Object.entries(EDITABLE)) if (k in raw && ok(raw[k])) n[k] = raw[k];
   n.todos = cleanTodos(n.todos);
+  n.bodyMarks = cleanMarks(n.bodyMarks, n.body.length);
   return n;
 }
 
@@ -104,7 +121,10 @@ class Store {
   get(id) { return this.notes.find((n) => n.id === id); }
 
   create(props = {}) {
-    const n = normalize({ color: this.settings.lastColor, ...props });
+    // 새 메모는 색을 순서대로 돌아가며 쓴다
+    const color = COLORS[(COLORS.indexOf(this.settings.lastColor) + 1) % COLORS.length];
+    this.settings.lastColor = color;
+    const n = normalize({ color, ...props });
     this.notes.push(n);
     this.save();
     return n;
@@ -117,8 +137,8 @@ class Store {
       if (!(k in patch) || !ok(patch[k])) continue;
       if (k === 'due' && patch.due !== n.due) n.notified = false;
       n[k] = k === 'todos' ? cleanTodos(patch.todos) : patch[k];
-      if (k === 'color') this.settings.lastColor = patch.color;
     }
+    n.bodyMarks = cleanMarks(n.bodyMarks, n.body.length);
     n.updatedAt = Date.now();
     this.save();
     return n;

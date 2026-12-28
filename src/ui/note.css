@@ -6,21 +6,25 @@ header button { height: 26px; min-width: 28px; font-size: 14px; }
 #pin[aria-pressed=true] { background: var(--text); color: var(--invert); }
 main { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 8px 12px 4px; font-size: var(--fs, 14px); }
 main > * { flex: none; }
-#title, #body, .todo textarea { width: 100%; border: 0; background: none; outline: none; padding: 0; resize: none; }
+#title { width: 100%; border: 0; background: none; outline: none; padding: 0; resize: none; }
 #title { font-weight: 700; font-size: 1.12em; padding-bottom: 5px; }
 #progress { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 4px; }
 .track { flex: 1; height: 5px; border-radius: 3px; background: rgb(var(--k) / 10%); overflow: hidden; }
 #fill { height: 100%; width: 0; background: var(--fill); transition: width .15s; }
-#todos { list-style: none; margin: 0; padding: 0; }
+#todos { list-style: none; margin: 0 0 6px; padding: 0; }
 .todo { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; }
 .todo .check { margin-top: .15em; }
-.todo textarea { line-height: 1.45; overflow: hidden; display: block; field-sizing: content; }
-.todo.done textarea { text-decoration: line-through; color: var(--faint); }
+.todo .rich { flex: 1; min-width: 0; line-height: 1.45; }
+.todo.done .rich { text-decoration: line-through; color: var(--faint); }
 .todo button { visibility: hidden; width: 20px; height: 20px; font-size: 11px; flex: none; }
 .todo:hover button, .todo:focus-within button { visibility: visible; }
-#adds { display: flex; gap: 4px; margin: 1px 0 5px -6px; }
-#adds button { font-size: 12.5px; color: var(--sub); padding: 3px 6px; }
-#body { flex: 1 0 auto; min-height: 60px; line-height: 1.55; field-sizing: content; }
+#tools { display: flex; align-items: center; gap: 2px; padding: 3px 8px 0; }
+#tools button { font-size: 12.5px; color: var(--sub); padding: 3px 6px; }
+#tools .fmt { width: 27px; height: 25px; padding: 0; font-size: 14px; }
+#tools .fmt[aria-pressed=true] { background: var(--text); color: var(--invert); }
+.rich { outline: none; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
+.rich.empty::before { content: attr(data-placeholder); color: var(--faint); float: left; height: 0; pointer-events: none; }
+#body { flex: 1 0 auto; min-height: 60px; line-height: 1.55; }
 footer { display: flex; align-items: center; padding: 5px 8px 7px; }
 footer button { font-size: 12px; padding: 4px 9px; }
 .space { flex: 1; }
@@ -55,4 +59,4 @@ main.has-images #body { flex: none; min-height: 1.55em; }
 .image:hover .del, .image:focus-within .del { opacity: 1; }
 .image.missing { min-height: 0; max-height: none; flex: none; padding: 8px 34px 8px 8px; font-size: 12px; color: var(--sub); border: 1px dashed var(--line); border-radius: 4px; }
 body.dropping main { outline: 2px dashed var(--focus); outline-offset: -5px; }
-#toast { position: absolute; z-index: 6; left: 8px; right: 8px; bottom: 42px; padding: 8px 10px; border-radius: 6px; background: var(--text); color: var(--invert); font-size: 12.5px; }
+#toast { position: absolute; z-index: 6; left: 8px; right: 8px; bottom: 70px; padding: 8px 10px; border-radius: 6px; background: var(--text); color: var(--invert); font-size: 12.5px; }

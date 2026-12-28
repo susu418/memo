@@ -102,3 +102,26 @@ test('이미지는 파일로 저장하고, 메모를 완전히 지울 때 함께
   assert.equal(r.images.read(name), null);
   r.flush();
 });
+
+test('새 메모 색은 순서대로 돌고, 색을 직접 바꿔도 순서는 유지된다', () => {
+  const d = dir();
+  const s = new Store(d);
+  const first = s.create();
+  s.update(first.id, { color: 'gray' });
+  assert.equal(s.create().color, 'green');
+  s.flush();
+  const r = new Store(d);
+  const colors = Array.from({ length: 7 }, () => r.create().color);
+  assert.deepEqual(colors, ['pink', 'purple', 'blue', 'gray', 'white', 'yellow', 'green']);
+  r.flush();
+});
+
+test('서식 구간은 저장되고, 잘못된 구간은 버린다', () => {
+  const s = new Store(dir());
+  const n = s.create();
+  s.update(n.id, { body: '가나다라', bodyMarks: [[0, 2, 1], [1, 2, 2], [2, 2, 7], [4, 1, 1], ['x', 1, 1]] });
+  assert.deepEqual(n.bodyMarks, [[0, 2, 1], [2, 2, 7]]);
+  s.update(n.id, { todos: [{ text: '가', done: false, marks: [[0, 1, 4]] }, { text: '나', done: true, marks: [[0, 9, 4]] }] });
+  assert.deepEqual(n.todos, [{ text: '가', done: false, marks: [[0, 1, 4]] }, { text: '나', done: true }]);
+  s.flush();
+});

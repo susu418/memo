@@ -23,35 +23,35 @@ function renderProgress() {
 function renderTodos(focusAt = -1, caret = null) {
   $('todos').replaceChildren(...note.todos.map((t, i) => {
     const check = el('input', { type: 'checkbox', className: 'check', checked: t.done, title: '완료 표시' });
-    const text = el('textarea', { value: t.text, rows: 1, placeholder: '할 일' });
-    const li = el('li', { className: t.done ? 'todo done' : 'todo' }, check, text,
+    const keep = (v) => { t.text = v.text; t.marks = v.marks; };
+    const { root } = richInput({
+      value: t,
+      label: '할 일',
+      onChange: (v) => { keep(v); saveTodos(); },
+      onEnter: (v, [from, to]) => { // 커서 자리에서 두 개의 할 일로 나눈다
+        keep(sliceRich(v, 0, from));
+        note.todos.splice(i + 1, 0, { ...sliceRich(v, to), done: false });
+        saveTodos();
+        renderTodos(i + 1, 0);
+      },
+      onLines: (lines, v, [from, to]) => { // 여러 줄 붙여넣기는 줄마다 할 일로 나눈다
+        const items = lines.map((text) => ({ text, marks: [] }));
+        const last = items.length - 1;
+        const caretAt = items[last].text.length;
+        items[last] = joinRich(items[last], sliceRich(v, to));
+        keep(joinRich(sliceRich(v, 0, from), items[0]));
+        note.todos.splice(i + 1, 0, ...items.slice(1).map((x) => ({ ...x, done: false })));
+        saveTodos();
+        renderTodos(i + last, caretAt);
+      },
+    });
+    const li = el('li', { className: t.done ? 'todo done' : 'todo' }, check, root,
       el('button', { textContent: '✕', title: '할 일 삭제', onclick: () => { note.todos.splice(i, 1); saveTodos(); renderTodos(); } }));
     check.setAttribute('aria-label', `완료: ${t.text}`);
     check.onchange = () => { t.done = check.checked; li.classList.toggle('done', t.done); saveTodos(); };
-    text.oninput = () => { t.text = text.value.replace(/\n/g, ' '); saveTodos(); };
-    text.onpaste = (e) => { // 여러 줄 붙여넣기는 줄마다 할 일로 나눈다
-      const lines = e.clipboardData.getData('text').split(/\r?\n/).filter((l) => l.trim());
-      if (lines.length < 2) return;
-      e.preventDefault();
-      const tail = t.text.slice(text.selectionEnd);
-      const last = lines.at(-1).length;
-      t.text = t.text.slice(0, text.selectionStart) + lines[0];
-      lines[lines.length - 1] += tail;
-      note.todos.splice(i + 1, 0, ...lines.slice(1).map((l) => ({ text: l, done: false })));
-      saveTodos();
-      renderTodos(i + lines.length - 1, last);
-    };
-    text.onkeydown = (e) => {
-      if (e.isComposing) return; // 한글 조합 중 Enter 중복 입력 방지
-      if (e.key === 'Enter' && !e.ctrlKey) {
-        e.preventDefault();
-        const at = text.selectionStart;
-        const rest = t.text.slice(text.selectionEnd);
-        t.text = t.text.slice(0, at);
-        note.todos.splice(i + 1, 0, { text: rest, done: false });
-        saveTodos();
-        renderTodos(i + 1, 0);
-      } else if (e.key === 'Backspace' && !text.value) {
+    root.onkeydown = (e) => {
+      if (e.isComposing) return;
+      if (e.key === 'Backspace' && !t.text) {
         e.preventDefault();
         note.todos.splice(i, 1);
         saveTodos();
@@ -60,19 +60,35 @@ function renderTodos(focusAt = -1, caret = null) {
         const to = i + (e.key === 'ArrowUp' ? -1 : 1);
         if (!e.altKey || !note.todos[to]) return;
         e.preventDefault();
+        const at = selectionIn(root)?.[0] ?? 0;
         [note.todos[i], note.todos[to]] = [note.todos[to], note.todos[i]];
         saveTodos();
-        renderTodos(to, text.selectionStart);
+        renderTodos(to, at);
       }
     };
     return li;
   }));
-  const target = $('todos').children[focusAt]?.querySelector('textarea');
-  if (target) {
-    target.focus();
-    const pos = caret ?? target.value.length;
-    target.setSelectionRange(pos, pos);
+  const target = $('todos').children[focusAt]?.querySelector('.rich');
+  if (target) setCaret(target, caret ?? note.todos[focusAt].text.length);
+}
+
+function initFormat() {
+  document.execCommand('styleWithCSS', false, false);
+  const buttons = [...document.querySelectorAll('.fmt')];
+  const editing = () => document.activeElement?.classList.contains('rich');
+  const refresh = () => {
+    for (const b of buttons) b.setAttribute('aria-pressed', editing() && document.queryCommandState(b.dataset.cmd));
+  };
+  for (const b of buttons) {
+    b.onmousedown = (e) => e.preventDefault(); // 선택한 글자가 풀리지 않도록
+    b.onclick = () => {
+      if (!editing()) setCaret($('body'), note.body.length);
+      document.execCommand(b.dataset.cmd);
+      refresh();
+    };
   }
+  document.addEventListener('selectionchange', refresh);
+  document.addEventListener('input', refresh);
 }
 
 function addTodo() {
@@ -194,16 +210,21 @@ async function init() {
     $('colors').append(b);
   }
   $('title').value = note.title;
-  $('body').value = note.body;
+  richInput({
+    value: { text: note.body, marks: note.bodyMarks },
+    label: '메모를 입력하세요',
+    multiline: true,
+    onChange: (v) => save({ body: v.text, bodyMarks: v.marks }),
+  }, $('body'));
   applyFont();
   render();
   renderTodos();
   renderProgress();
   initImages();
+  initFormat();
 
   $('title').oninput = (e) => save({ title: e.target.value });
-  $('title').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing && !e.ctrlKey) { e.preventDefault(); $('body').focus(); } };
-  $('body').oninput = (e) => save({ body: e.target.value });
+  $('title').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing && !e.ctrlKey) { e.preventDefault(); setCaret($('body'), 0); } };
   $('add').onclick = addTodo;
   $('new').onclick = () => memo.create();
   $('close').onclick = () => memo.close(id);
@@ -231,6 +252,6 @@ async function init() {
   });
   memo.onSettings((s) => { settings = s; applyFont(); });
   setInterval(render, 30000); // D-day 표시 갱신
-  $('body').focus();
+  setCaret($('body'), note.body.length);
 }
 init();
