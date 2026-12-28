@@ -32,9 +32,9 @@ function secure(win) {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   // 윈도우 종료·로그오프 때는 창이 닫혀도 '열려 있던 메모'로 기억한다
-  for (const ev of ['query-session-end', 'session-end']) {
-    win.on(ev, () => { quitting = true; commitPlaces(); store.flush(); });
-  }
+  // (query-session-end 뒤에는 종료가 취소될 수 있으므로 저장만 한다)
+  win.on('query-session-end', () => { commitPlaces(); store.flush(); });
+  win.on('session-end', () => { quitting = true; commitPlaces(); store.flush(); });
 }
 
 function refreshList() {
@@ -58,13 +58,14 @@ function trackPlace(id, win) {
   };
   const place = () => {
     cancel();
-    const target = findPlace(store.get(id), screen.getAllDisplays()) || defaultBounds();
+    const target = findPlace(store.get(id), screen.getAllDisplays()) || defaultBounds(win);
     win.setBounds(target);
     // 배율이 다른 모니터로 넘어가면 크기가 달라질 수 있어 한 번 더 맞춘다
     if (!same(win.getBounds(), target)) win.setBounds(target);
     applied = win.getBounds();
   };
   const moved = () => {
+    if (layoutTimer) return; // 모니터가 바뀌는 중의 이동은 윈도우가 옮긴 것이다
     if (!timer) key = layoutKey(screen.getAllDisplays());
     clearTimeout(timer);
     timer = setTimeout(commit, 700);
@@ -83,13 +84,25 @@ let layoutTimer = null;
 function onLayoutChange() {
   for (const p of placers.values()) p.cancel();
   clearTimeout(layoutTimer);
-  layoutTimer = setTimeout(() => { for (const p of placers.values()) p.place(); }, 1000);
+  layoutTimer = setTimeout(() => {
+    layoutTimer = null;
+    for (const p of placers.values()) p.place();
+  }, 1000);
 }
 
-function defaultBounds() {
+// 기본 자리: 화면 오른쪽 위부터 계단식으로, 다른 메모가 없는 첫 자리
+function defaultBounds(self) {
   const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-  const step = (noteWins.size % 8) * 30;
-  return { ...NOTE_SIZE, x: a.x + a.width - NOTE_SIZE.width - 40 - step, y: a.y + 40 + step };
+  const taken = [...noteWins.values()].filter((w) => w !== self && !w.isDestroyed()).map((w) => w.getPosition());
+  const slot = (i) => {
+    const step = (i % 8) * 30;
+    return { ...NOTE_SIZE, x: a.x + a.width - NOTE_SIZE.width - 40 - step - Math.floor(i / 8) * 45, y: a.y + 40 + step };
+  };
+  for (let i = 0; i < 64; i++) {
+    const b = slot(i);
+    if (!taken.some(([x, y]) => Math.abs(x - b.x) < 10 && Math.abs(y - b.y) < 10)) return b;
+  }
+  return slot(0);
 }
 
 function openNote(id, { focus = true } = {}) {
@@ -202,6 +215,20 @@ function checkReminders() {
   if (due.length) refreshList();
 }
 
+// 종료 직전 저장. 실패하면 알리고, 종료를 취소하면 false를 돌려준다
+function saveBeforeQuit() {
+  commitPlaces();
+  while (!store.flush()) {
+    const choice = dialog.showMessageBoxSync({
+      type: 'error', buttons: ['다시 시도', '저장하지 않고 종료', '취소'], defaultId: 0, cancelId: 2, noLink: true,
+      message: '메모를 저장하지 못했습니다.', detail: '그대로 종료하면 마지막으로 수정한 내용이 사라질 수 있습니다.',
+    });
+    if (choice === 1) return true;
+    if (choice === 2) return false;
+  }
+  return true;
+}
+
 function registerIpc() {
   ipcMain.handle('note:get', (_e, id) => ({ note: store.get(id), settings: store.settings }));
   ipcMain.on('note:update', (_e, id, patch) => {
@@ -242,6 +269,7 @@ function registerIpc() {
   ipcMain.on('note:done', (_e, id, done) => {
     store.setDone(id, done === true);
     if (done) closeNote(id);
+    else noteWins.get(id)?.webContents.send('note:reopened');
     refreshList();
   });
   ipcMain.on('note:trash', (_e, id) => {
@@ -276,7 +304,10 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', () => { if (store) { showAllNotes(); showList(); } });
   app.on('window-all-closed', () => {}); // 창을 닫아도 트레이에서 계속 실행
-  app.on('before-quit', () => { quitting = true; });
+  app.on('before-quit', (e) => {
+    quitting = true;
+    if (store && !saveBeforeQuit()) { quitting = false; e.preventDefault(); }
+  });
   app.on('will-quit', () => { globalShortcut.unregisterAll(); if (store) store.flush(); });
 
   app.whenReady().then(() => {

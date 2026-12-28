@@ -29,8 +29,11 @@ function renderTodos(focusAt = -1, caret = null) {
       label: '할 일',
       onChange: (v) => { keep(v); saveTodos(); },
       onEnter: (v, [from, to]) => { // 커서 자리에서 두 개의 할 일로 나눈다
+        const rest = sliceRich(v, to);
+        const moveDone = from === 0 && !!rest.text && t.done; // 맨 앞에서 나누면 완료 표시도 글자와 함께 내려간다
         keep(sliceRich(v, 0, from));
-        note.todos.splice(i + 1, 0, { ...sliceRich(v, to), done: false });
+        if (moveDone) t.done = false;
+        note.todos.splice(i + 1, 0, { ...rest, done: moveDone });
         saveTodos();
         renderTodos(i + 1, 0);
       },
@@ -250,6 +253,7 @@ async function init() {
     const run = { KeyN: () => memo.create(), KeyW: () => memo.close(id), KeyL: addTodo, Enter: toggleDone }[e.code];
     if (run) { e.preventDefault(); run(); }
   });
+  memo.onReopened(() => { note.doneAt = null; render(); renderProgress(); });
   memo.onSettings((s) => { settings = s; applyFont(); });
   setInterval(render, 30000); // D-day 표시 갱신
   setCaret($('body'), note.body.length);

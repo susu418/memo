@@ -1,0 +1,145 @@
+'use strict';
+// 고친 버그가 다시 생기지 않는지 실제 앱으로 확인한다. 실행: npm run test:e2e
+const { test } = require('node:test');
+const { _electron } = require('playwright');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const root = path.join(__dirname, '..');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, what, ms = 8000) {
+  for (let i = 0; i < ms / 100; i++) { if (await fn()) return; await wait(100); }
+  throw new Error(`시간 초과: ${what}`);
+}
+
+// 준비된 메모로 앱을 띄우고, 끝나면 정리한다
+async function withApp(notes, fn) {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'memo-reg-'));
+  const file = path.join(data, 'notes.json');
+  fs.writeFileSync(file, JSON.stringify({ version: 1, settings: {}, notes: notes.map((n) => ({ title: n.id, open: true, ...n })) }));
+  const app = await _electron.launch({
+    executablePath: require('electron'),
+    args: [root, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
+    env: { ...process.env, MEMO_DATA_DIR: data },
+  });
+  const page = (id) => app.windows().find((w) => w.url().endsWith(`id=${id}`));
+  const list = () => app.windows().find((w) => w.url().includes('list.html'));
+  try {
+    await until(() => list() && notes.every((n) => page(n.id)), '창 열림');
+    await until(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every((w) => w.isVisible())), '창 표시');
+    await fn({ app, page, list, data, saved: () => JSON.parse(fs.readFileSync(file, 'utf8')).notes });
+  } finally {
+    await app.close().catch(() => {});
+    fs.rmSync(data, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+// 모니터 연결·해제를 흉내 낸다. 모니터 하나의 너비를 돌려준다
+const setDisplays = (app, count) => app.evaluate(({ screen }, n) => {
+  global.realDisplays ??= screen.getAllDisplays();
+  const one = global.realDisplays[0];
+  const two = { ...one, id: 999, bounds: { ...one.bounds, x: one.bounds.width }, workArea: { ...one.workArea, x: one.bounds.width + one.workArea.x } };
+  screen.getAllDisplays = () => (n === 2 ? [one, two] : [one]);
+  screen.emit(n === 2 ? 'display-added' : 'display-removed');
+  return one.bounds.width;
+}, count);
+const move = (app, id, x, y) => app.evaluate(({ BrowserWindow }, p) => {
+  BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith(`id=${p.id}`)).setPosition(p.x, p.y);
+}, { id, x, y });
+const position = (app, id) => app.evaluate(({ BrowserWindow }, v) =>
+  BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith(`id=${v}`)).getPosition(), id);
+const near = (p, x, y) => Math.abs(p[0] - x) <= 2 && Math.abs(p[1] - y) <= 2;
+// 창이 닫히는 동작은 예약해서 실행한다
+const closeWindow = (page) => page.evaluate(() => { setTimeout(() => document.querySelector('#close').click(), 50); });
+
+const opts = { timeout: 45000 };
+
+test('모니터를 뽑아도 메모들이 한 자리에 겹치지 않는다', opts, () =>
+  withApp(Array.from({ length: 10 }, (_, i) => ({ id: `n${i}` })), async ({ app }) => {
+    const width = await setDisplays(app, 2);
+    await wait(1300);
+    for (let i = 0; i < 10; i++) await move(app, `n${i}`, width + 50 + i * 20, 60 + i * 20);
+    await wait(1000);
+    await setDisplays(app, 1);
+    await wait(1500);
+    const places = [];
+    for (let i = 0; i < 10; i++) places.push(await position(app, `n${i}`));
+    for (const [i, p] of places.entries()) {
+      assert.ok(p[0] < width, `보이는 화면 안: ${p}`);
+      for (const q of places.slice(i + 1)) assert.ok(!near(p, ...q), `겹침: ${places.join(' / ')}`);
+    }
+  }));
+
+test('모니터가 바뀔 때 윈도우가 옮긴 위치는 기억하지 않는다', opts, () =>
+  withApp([{ id: 'a' }], async ({ app }) => {
+    await setDisplays(app, 1);
+    await wait(1300);
+    await move(app, 'a', 200, 150);
+    await wait(1000);
+    const width = await setDisplays(app, 2);
+    await wait(1300);
+    await move(app, 'a', width + 120, 90);
+    await wait(1000);
+    await setDisplays(app, 1);
+    await wait(50);
+    await move(app, 'a', 30, 30); // 윈도우가 옮긴 상황
+    await wait(1800);
+    const p = await position(app, 'a');
+    assert.ok(near(p, 200, 150), `원래 자리로 복귀해야 함: ${p}`);
+  }));
+
+test('완료한 할 일의 맨 앞에서 Enter를 눌러도 완료 표시가 글자를 따라간다', opts, () =>
+  withApp([{ id: 'a', todos: [{ text: '신고서 제출', done: true }] }], async ({ page }) => {
+    await page('a').locator('.todo .rich').click();
+    await page('a').keyboard.press('Home');
+    await page('a').keyboard.press('Enter');
+    const todos = await page('a').evaluate(() => note.todos.map((t) => [t.text, t.done]));
+    assert.deepEqual(todos, [['', false], ['신고서 제출', true]]);
+  }));
+
+test('목록에서 완료를 해제하면 열려 있는 메모 창도 바뀐다', opts, () =>
+  withApp([{ id: 'a', doneAt: 1000 }], async ({ page, list }) => {
+    assert.match(await page('a').textContent('#done'), /다시 진행/);
+    await list().click('[data-tab=done]');
+    await list().click('.card .check');
+    await until(async () => /완료/.test(await page('a').textContent('#done')), '메모 창 갱신', 3000);
+  }));
+
+test('윈도우 종료를 취소한 뒤 닫은 메모는 닫힌 것으로 기억한다', opts, () =>
+  withApp([{ id: 'a' }, { id: 'b' }], async ({ app, page, saved }) => {
+    const emit = (ev) => app.evaluate(({ BrowserWindow }, v) => { BrowserWindow.getAllWindows()[0].emit(v, {}); }, ev);
+    await emit('query-session-end');
+    await closeWindow(page('a'));
+    await until(() => !page('a'), 'a 닫힘');
+    await wait(600);
+    assert.equal(saved().find((n) => n.id === 'a').open, false);
+    // 실제로 종료될 때 닫힌 메모는 다음 실행 때 다시 열려야 한다
+    await emit('session-end');
+    await closeWindow(page('b'));
+    await until(() => !page('b'), 'b 닫힘');
+    await wait(600);
+    assert.equal(saved().find((n) => n.id === 'b').open, true);
+  }));
+
+test('종료할 때 저장하지 못하면 알리고, 취소하면 계속 실행한다', opts, () =>
+  withApp([{ id: 'a' }], async ({ app, page, data, saved }) => {
+    const block = path.join(data, 'notes.json.tmp');
+    await app.evaluate(({ dialog }) => {
+      global.asked = 0;
+      dialog.showMessageBox = async () => ({ response: 0 });
+      dialog.showMessageBoxSync = () => { global.asked++; return 2; }; // 취소
+    });
+    await wait(600);
+    fs.mkdirSync(block); // 임시 파일 자리를 막아 저장을 실패시킨다
+    await page('a').fill('#title', '마지막 수정');
+    await app.evaluate(({ app: a }) => { setTimeout(() => a.quit(), 50); });
+    await wait(800);
+    assert.equal(await app.evaluate(() => global.asked), 1);
+    assert.equal(await page('a').inputValue('#title'), '마지막 수정');
+    fs.rmdirSync(block);
+    await app.close();
+    assert.equal(saved()[0].title, '마지막 수정');
+    assert.equal(saved()[0].open, true);
+  }));

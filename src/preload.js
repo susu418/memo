@@ -18,5 +18,6 @@ contextBridge.exposeInMainWorld('memo', {
   list: () => ipcRenderer.invoke('list:get'),
   setFont: (size) => ipcRenderer.send('settings:font', size),
   onListChanged: (fn) => ipcRenderer.on('list:changed', () => fn()),
+  onReopened: (fn) => ipcRenderer.on('note:reopened', () => fn()),
   onSettings: (fn) => ipcRenderer.on('settings:changed', (_e, s) => fn(s)),
 });

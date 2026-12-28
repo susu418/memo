@@ -1,9 +1,13 @@
 name: 윈도우 설치 파일 빌드
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
+  actions: write # 지난 설치 파일 삭제
+concurrency: # 동시에 두 번 빌드하지 않는다
+  group: build
 jobs:
   build:
     runs-on: windows-latest
@@ -19,7 +23,19 @@ jobs:
       - run: npm run test:e2e
       - run: npm run dist
       - uses: actions/upload-artifact@v4
+        id: upload
         with:
-          name: Memo-Setup
+          name: Memo-Installer
           path: dist/Memo-Setup-*.exe
           if-no-files-found: error
+      # 무료 저장공간(500MB)을 넘지 않도록 방금 올린 설치 파일만 남긴다
+      - name: 지난 설치 파일 삭제
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: ${{ steps.upload.outputs.artifact-id }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=Memo-Installer&per_page=100" \
+            --jq ".artifacts[] | select(.id != $KEEP) | .id" | tr -d '\r' |
+          while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"; done
