@@ -1,10 +1,16 @@
 * { box-sizing: border-box; }
+:root {
+  color-scheme: light dark;
+  --k: 0 0 0; --sub: #4b4a45; --faint: #5f5e58; --line: #77756e; --text: #2b2a26; --text-hover: #4a4841; --invert: #fff; --page: #f6f6f4; --pop: #fff;
+  --box: #ffffffb0; --danger: #b42323; --focus: #1f5fae; --fill: #2f7d4f; --soon: #ffd9a0; --soon-text: #6b3a00;
+}
 html, body { height: 100%; margin: 0; }
-body { font-family: "Malgun Gothic", "맑은 고딕", "NanumGothic", sans-serif; font-size: 14px; color: #2b2a26; overflow: hidden; }
+body { font-family: "Malgun Gothic", "맑은 고딕", "NanumGothic", sans-serif; font-size: 14px; color: var(--text); overflow: hidden; }
 button, input, textarea { font: inherit; color: inherit; }
 button { background: none; border: 0; border-radius: 5px; cursor: pointer; padding: 0; }
-button:hover { background: #0000001a; }
-:focus-visible { outline: 2px solid #1f5fae; outline-offset: -1px; }
+button:hover { background: rgb(var(--k) / 10%); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
+::placeholder { color: var(--faint); opacity: 1; }
 [hidden] { display: none !important; }
 [data-color=yellow] { --bg: #fff7d1; --bar: #ffe88a; }
 [data-color=green]  { --bg: #e6f6df; --bar: #bfe5b1; }
@@ -13,11 +19,26 @@ button:hover { background: #0000001a; }
 [data-color=blue]   { --bg: #e1f1fd; --bar: #b0dbf8; }
 [data-color=gray]   { --bg: #eeeeec; --bar: #d3d3d0; }
 [data-color=white]  { --bg: #ffffff; --bar: #ececea; }
-.due { font-size: 12px; padding: 2px 7px; border-radius: 9px; background: #0000000f; white-space: nowrap; }
-.due.soon { background: #ffd9a0; color: #6b3a00; }
+.due { font-size: 12px; padding: 2px 7px; border-radius: 9px; background: rgb(var(--k) / 6%); white-space: nowrap; }
+.due.soon { background: var(--soon); color: var(--soon-text); }
 .due.late { background: #c62f2f; color: #fff; }
-.check { appearance: none; flex: none; width: 17px; height: 17px; margin: 0; border: 1.5px solid #00000080; border-radius: 4px; background: #ffffffb0; cursor: pointer; display: grid; place-content: center; }
+.check { appearance: none; flex: none; width: 17px; height: 17px; margin: 0; border: 1.5px solid var(--line); border-radius: 4px; background: var(--box); cursor: pointer; display: grid; place-content: center; }
 .check:checked { background: #2f7d4f; border-color: #2f7d4f; }
 .check:checked::after { content: ""; width: 9px; height: 5px; border: solid #fff; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
 ::-webkit-scrollbar { width: 8px; }
-::-webkit-scrollbar-thumb { background: #00000030; border-radius: 4px; }
+::-webkit-scrollbar-thumb { background: rgb(var(--k) / 19%); border-radius: 4px; }
+
+/* 윈도우 다크 테마 */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --k: 255 255 255; --sub: #d6d4cd; --faint: #b9b7b0; --line: #b9b7b0; --text: #f1efe9; --text-hover: #d5d3cc; --invert: #232323; --page: #202020; --pop: #333;
+    --box: #00000040; --danger: #ff9a9a; --focus: #8ec5ff; --fill: #5cc489; --soon: #6b4713; --soon-text: #ffe0ad;
+  }
+  [data-color=yellow] { --bg: #37321f; --bar: #62531a; --dot: #e3c23c; }
+  [data-color=green]  { --bg: #26342a; --bar: #37643d; --dot: #6cbf78; }
+  [data-color=pink]   { --bg: #3a2830; --bar: #7d3d59; --dot: #e07aa6; }
+  [data-color=purple] { --bg: #302a3d; --bar: #5f4889; --dot: #a98be0; }
+  [data-color=blue]   { --bg: #23313c; --bar: #2c5c7e; --dot: #5daee0; }
+  [data-color=gray]   { --bg: #2e2e2e; --bar: #505050; --dot: #9a9a9a; }
+  [data-color=white]  { --bg: #1b1b1b; --bar: #343434; --dot: #1b1b1b; }
+}

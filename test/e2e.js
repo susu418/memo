@@ -10,6 +10,7 @@ const root = path.join(__dirname, '..');
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'memo-e2e-'));
 const shots = process.env.SHOTS;
 const launch = () => _electron.launch({
+  colorScheme: null, // 테마를 고정하지 않고 앱의 실제 테마를 따른다
   executablePath: require('electron'),
   args: [root, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
   env: { ...process.env, MEMO_DATA_DIR: data },
@@ -67,6 +68,61 @@ const giveUp = setTimeout(() => { console.error('전체 시간 초과'); process
   await until(async () => (await list.textContent('#list')).includes('<b>회의</b>'), 'HTML은 글자로 표시');
   await shot(list, 'list');
 
+  // 다크 테마: 켜진 창도 바로 바뀌고, 모든 색에서 글자가 읽히는 대비를 유지
+  const theme = (t) => app.evaluate(({ nativeTheme }, v) => { nativeTheme.themeSource = v; }, t);
+  // 흐린 글자·안내 문구까지, 7가지 색 모두에서 기준(4.5:1)에 못 미치는 글자를 찾는다
+  const lowContrast = (page) => page.evaluate(() => {
+    const rgba = (c) => { const v = c.match(/[\d.]+/g).map(Number); return [v[0], v[1], v[2], v[3] ?? 1]; };
+    const over = (f, b) => [0, 1, 2].map((i) => f[i] * f[3] + b[i] * (1 - f[3]));
+    const lum = (c) => c.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const background = (e) => {
+      const layers = [];
+      for (let x = e; x; x = x.parentElement) layers.unshift(rgba(getComputedStyle(x).backgroundColor));
+      return layers.reduce((b, f) => over(f, b), [255, 255, 255]);
+    };
+    const bad = [];
+    const holders = [...document.querySelectorAll('[data-color]:not(.swatch)')];
+    const before = holders.map((h) => h.dataset.color);
+    for (const color of ['yellow', 'green', 'pink', 'purple', 'blue', 'gray', 'white']) {
+      for (const h of holders) h.dataset.color = color;
+      for (const e of document.querySelectorAll('body *')) {
+        if (!e.checkVisibility() || e.matches('.swatch, .check')) continue;
+        const input = e.matches('input, textarea');
+        if (!input && ![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) continue;
+        const bg = background(e);
+        for (const pseudo of input && e.placeholder ? [null, '::placeholder'] : [null]) {
+          const fg = lum(over(rgba(getComputedStyle(e, pseudo).color), bg));
+          const b = lum(bg);
+          const ratio = (Math.max(fg, b) + 0.05) / (Math.min(fg, b) + 0.05);
+          if (ratio < 4.5) bad.push(`${color} ${e.id || e.className || e.tagName}${pseudo || ''} ${ratio.toFixed(2)}`);
+        }
+      }
+    }
+    holders.forEach((h, i) => { h.dataset.color = before[i]; });
+    return bad;
+  });
+  for (const t of ['light', 'dark']) {
+    await theme(t);
+    await until(() => note.evaluate((v) => matchMedia(`(prefers-color-scheme: ${v})`).matches, t), `${t} 테마`);
+    await note.click('#menuBtn');
+    assert.deepEqual(await lowContrast(note), [], `${t} 메모 글자 대비`);
+    await note.keyboard.press('Escape');
+    await note.click('#dueBtn');
+    assert.deepEqual(await lowContrast(note), [], `${t} 마감 창 글자 대비`);
+    await note.keyboard.press('Escape');
+    assert.deepEqual(await lowContrast(list), [], `${t} 목록 글자 대비`);
+  }
+  await wait(300);
+  await shot(note, 'dark-note');
+  await shot(list, 'dark-list');
+  await note.click('#menuBtn');
+  await shot(note, 'dark-menu');
+  await note.keyboard.press('Escape');
+  await note.click('#dueBtn');
+  await shot(note, 'dark-due');
+  await note.keyboard.press('Escape');
+
   // 마감이 지나면 알림 처리
   await second.evaluate(() => { save({ due: Date.now() - 1000 }); });
   await until(() => saved().some((n) => n.title.includes('회의') && n.notified), '마감 알림', 20000);
@@ -76,10 +132,12 @@ const giveUp = setTimeout(() => { console.error('전체 시간 초과'); process
   await until(() => notesOf(app).length === 1, '완료 후 창 닫힘');
   await list.click('[data-tab=done]');
   await until(async () => (await list.textContent('#list')).includes('회의'), '완료 탭');
-  await shot(list, 'done');
+  assert.deepEqual(await lowContrast(list), [], '완료 탭 글자 대비');
+  await shot(list, 'dark-list-done');
   await list.click('.acts button');
   await list.click('[data-tab=trash]');
   await until(async () => (await list.locator('.acts button', { hasText: '복원' }).count()) === 1, '휴지통');
+  assert.deepEqual(await lowContrast(list), [], '휴지통 글자 대비');
   await list.click('.acts button:has-text("복원")');
   await until(async () => (await list.textContent('[data-tab=done]')) === '완료 1', '복원');
 
@@ -132,4 +190,4 @@ const giveUp = setTimeout(() => { console.error('전체 시간 초과'); process
   fs.rmSync(data, { recursive: true, force: true });
   clearTimeout(giveUp);
   console.log('E2E 통과');
-})().catch((e) => { console.error(e); process.exit(1); });
+})().catch((e) => { console.error(e); if (Array.isArray(e.actual)) console.error(e.actual.join('\n')); process.exit(1); });

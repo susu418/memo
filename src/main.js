@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, dialog, globalShortcut, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, dialog, globalShortcut, nativeTheme, shell } = require('electron');
 const path = require('node:path');
 const { Store } = require('./store');
 const { layoutKey, findPlace, withPlace, same } = require('./placement');
@@ -20,6 +20,9 @@ let saveErrorShown = false;
 const noteWins = new Map(); // 메모 id → 창
 const placers = new Map(); // 메모 id → { place, commit, cancel }
 const notifications = new Set(); // 표시 중 GC 방지
+
+// 창 크기를 바꿀 때 가장자리가 번쩍이지 않도록 테마에 맞춘 바탕색
+const backgroundColor = () => (nativeTheme.shouldUseDarkColors ? '#202020' : '#ffffff');
 
 const webPreferences = { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, spellcheck: false };
 
@@ -101,7 +104,7 @@ function openNote(id, { focus = true } = {}) {
     ...(findPlace(note, screen.getAllDisplays()) || defaultBounds()),
     minWidth: 230, minHeight: 180,
     frame: false, show: false, skipTaskbar: true, maximizable: false, fullscreenable: false,
-    alwaysOnTop: note.pinned, icon: ICON, title: note.title || '메모', webPreferences,
+    alwaysOnTop: note.pinned, icon: ICON, backgroundColor: backgroundColor(), title: note.title || '메모', webPreferences,
   });
   noteWins.set(id, win);
   secure(win);
@@ -142,7 +145,7 @@ function showList() {
   }
   listWin = new BrowserWindow({
     width: 380, height: 600, minWidth: 320, minHeight: 360, show: false,
-    autoHideMenuBar: true, icon: ICON, title: '메모', webPreferences,
+    autoHideMenuBar: true, icon: ICON, backgroundColor: backgroundColor(), title: '메모', webPreferences,
   });
   listWin.removeMenu();
   secure(listWin);
@@ -270,6 +273,7 @@ if (!app.requestSingleInstanceLock()) {
     registerIpc();
     buildTray();
     for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, onLayoutChange);
+    nativeTheme.on('updated', () => { for (const w of BrowserWindow.getAllWindows()) w.setBackgroundColor(backgroundColor()); });
     globalShortcut.register(HOTKEY, newNote);
     showAllNotes();
     if (!store.notes.length) newNote();
