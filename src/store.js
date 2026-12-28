@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { cleanPlaces } = require('./placement');
 
 const COLORS = ['yellow', 'green', 'pink', 'purple', 'blue', 'gray', 'white'];
 const TRASH_DAYS = 30;
@@ -32,6 +33,7 @@ function normalize(raw) {
     deletedAt: isTime(raw.deletedAt) ? raw.deletedAt : null,
     open: raw.open === true,
     bounds: raw.bounds && typeof raw.bounds === 'object' ? raw.bounds : null,
+    places: cleanPlaces(raw.places),
     createdAt: raw.createdAt || Date.now(),
     updatedAt: raw.updatedAt || Date.now(),
   };

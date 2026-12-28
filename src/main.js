@@ -2,6 +2,7 @@
 const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, dialog, globalShortcut, shell } = require('electron');
 const path = require('node:path');
 const { Store } = require('./store');
+const { layoutKey, findPlace, withPlace, same } = require('./placement');
 
 const ICON = path.join(__dirname, 'icon.png');
 const HOTKEY = 'Control+Alt+N';
@@ -17,6 +18,7 @@ let listWin;
 let quitting = false;
 let saveErrorShown = false;
 const noteWins = new Map(); // 메모 id → 창
+const placers = new Map(); // 메모 id → { place, commit, cancel }
 const notifications = new Set(); // 표시 중 GC 방지
 
 const webPreferences = { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, spellcheck: false };
@@ -26,7 +28,7 @@ function secure(win) {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   // 윈도우 종료·로그오프 때는 창이 닫혀도 '열려 있던 메모'로 기억한다
   for (const ev of ['query-session-end', 'session-end']) {
-    win.on(ev, () => { quitting = true; store.flush(); });
+    win.on(ev, () => { quitting = true; commitPlaces(); store.flush(); });
   }
 }
 
@@ -34,12 +36,49 @@ function refreshList() {
   if (listWin && !listWin.isDestroyed()) listWin.webContents.send('list:changed');
 }
 
-function visibleBounds(b) {
-  if (!b || ![b.x, b.y, b.width, b.height].every(Number.isFinite)) return null;
-  // 모니터 구성이 바뀌어 화면 밖으로 나간 메모는 기본 위치에 띄운다
-  const ok = screen.getAllDisplays().some(({ workArea: a }) =>
-    b.x + b.width > a.x + 60 && b.x < a.x + a.width - 60 && b.y >= a.y - 10 && b.y < a.y + a.height - 40);
-  return ok ? { x: b.x, y: b.y, width: b.width, height: b.height } : null;
+// 창 위치를 현재 모니터 구성에 맞춰 놓고, 사용자가 옮기면 그 구성의 위치로 기억한다
+function trackPlace(id, win) {
+  let timer = null;
+  let key = '';
+  let applied = null;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  const commit = () => {
+    if (!timer) return;
+    cancel();
+    if (win.isDestroyed() || win.isMinimized()) return;
+    const bounds = win.getBounds();
+    if (same(bounds, applied)) return; // 프로그램이 놓은 자리는 새로 기억하지 않는다
+    applied = null;
+    store.setMeta(id, { bounds, places: withPlace(store.get(id)?.places, key, bounds) });
+  };
+  const place = () => {
+    cancel();
+    const target = findPlace(store.get(id), screen.getAllDisplays()) || defaultBounds();
+    win.setBounds(target);
+    // 배율이 다른 모니터로 넘어가면 크기가 달라질 수 있어 한 번 더 맞춘다
+    if (!same(win.getBounds(), target)) win.setBounds(target);
+    applied = win.getBounds();
+  };
+  const moved = () => {
+    if (!timer) key = layoutKey(screen.getAllDisplays());
+    clearTimeout(timer);
+    timer = setTimeout(commit, 700);
+  };
+  place();
+  win.on('move', moved);
+  win.on('resize', moved);
+  win.on('close', commit);
+  placers.set(id, { place, commit, cancel });
+}
+
+function commitPlaces() { for (const p of placers.values()) p.commit(); }
+
+// 모니터가 연결·해제되면 윈도우가 창을 옮기는데, 그 이동은 버리고 새 구성의 위치로 되돌린다
+let layoutTimer = null;
+function onLayoutChange() {
+  for (const p of placers.values()) p.cancel();
+  clearTimeout(layoutTimer);
+  layoutTimer = setTimeout(() => { for (const p of placers.values()) p.place(); }, 1000);
 }
 
 function defaultBounds() {
@@ -59,7 +98,7 @@ function openNote(id, { focus = true } = {}) {
     return;
   }
   const win = new BrowserWindow({
-    ...(visibleBounds(note.bounds) || defaultBounds()),
+    ...(findPlace(note, screen.getAllDisplays()) || defaultBounds()),
     minWidth: 230, minHeight: 180,
     frame: false, show: false, skipTaskbar: true, maximizable: false, fullscreenable: false,
     alwaysOnTop: note.pinned, icon: ICON, title: note.title || '메모', webPreferences,
@@ -67,14 +106,13 @@ function openNote(id, { focus = true } = {}) {
   noteWins.set(id, win);
   secure(win);
   store.setMeta(id, { open: true });
+  trackPlace(id, win);
   win.loadFile(path.join(__dirname, 'ui/note.html'), { query: { id } });
   win.once('ready-to-show', () => (focus ? win.show() : win.showInactive()));
-  const remember = () => { if (!win.isMinimized()) store.setMeta(id, { bounds: win.getBounds() }); };
-  win.on('moved', remember);
-  win.on('resized', remember);
-  win.on('close', remember);
   win.on('closed', () => {
     noteWins.delete(id);
+    placers.get(id)?.cancel();
+    placers.delete(id);
     if (quitting) return;
     const n = store.get(id);
     if (!n) return;
@@ -231,6 +269,7 @@ if (!app.requestSingleInstanceLock()) {
     store.purgeOld();
     registerIpc();
     buildTray();
+    for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, onLayoutChange);
     globalShortcut.register(HOTKEY, newNote);
     showAllNotes();
     if (!store.notes.length) newNote();

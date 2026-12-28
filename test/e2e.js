@@ -83,12 +83,43 @@ const giveUp = setTimeout(() => { console.error('전체 시간 초과'); process
   await list.click('.acts button:has-text("복원")');
   await until(async () => (await list.textContent('[data-tab=done]')) === '완료 1', '복원');
 
+  // 모니터 구성별 위치: 두 번째 모니터에 놓고, 뽑았다가 다시 연결하면 제자리로
+  const setDisplays = (n) => app.evaluate(({ screen }, count) => {
+    global.realDisplays ??= screen.getAllDisplays();
+    const one = global.realDisplays[0];
+    const two = { ...one, id: 999, bounds: { ...one.bounds, x: one.bounds.width }, workArea: { ...one.workArea, x: one.bounds.width + one.workArea.x } };
+    screen.getAllDisplays = () => (count === 2 ? [one, two] : [one]);
+    screen.emit(count === 2 ? 'display-added' : 'display-removed');
+    return one.bounds.width;
+  }, n);
+  const move = (x, y) => app.evaluate(({ BrowserWindow }, p) => {
+    BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('note.html')).setPosition(p.x, p.y);
+  }, { x, y });
+  const position = () => app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('note.html')).getPosition());
+  const near = (p, x, y) => Math.abs(p[0] - x) <= 2 && Math.abs(p[1] - y) <= 2;
+  const width = await setDisplays(2);
+  await wait(1300);
+  await move(width + 120, 90);
+  await wait(1000);
+  await setDisplays(1);
+  await move(30, 30); // 모니터가 빠질 때 윈도우가 창을 옮기는 상황
+  await wait(1300);
+  assert.ok((await position())[0] < width, '모니터가 하나면 보이는 화면으로');
+  await move(200, 150);
+  await wait(1000);
+  await setDisplays(2);
+  await until(async () => near(await position(), width + 120, 90), '두 번째 모니터 위치 복귀');
+  await setDisplays(1);
+  await until(async () => near(await position(), 200, 150), '모니터 하나일 때 위치 복귀');
+
   // 종료 후 다시 켜면 열려 있던 메모가 그대로 복원
   await app.close();
   app = await launch();
   await until(() => notesOf(app).length === 1 && listOf(app), '재실행 복원');
   note = notesOf(app)[0];
   await until(async () => (await note.inputValue('#title')) === '부가세 신고', '내용 복원');
+  assert.ok(near(await position(), 200, 150), '재실행 후 위치 복원');
   assert.equal(await note.locator('.todo.done').count(), 1);
   assert.equal(await note.getAttribute('body', 'data-color'), 'green');
 

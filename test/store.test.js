@@ -65,3 +65,21 @@ test('잘못된 값과 허용되지 않은 항목은 무시한다', () => {
   assert.notEqual(n.id, 'hack');
   s.flush();
 });
+
+test('모니터 구성마다 위치를 따로 기억하고 저장 후에도 유지한다', () => {
+  const { layoutKey, findPlace, withPlace } = require('../src/placement');
+  const mon = (x) => ({ bounds: { x, y: 0, width: 1920, height: 1080 }, workArea: { x, y: 0, width: 1920, height: 1040 }, scaleFactor: 1 });
+  const dual = [mon(0), mon(1920)];
+  const right = { x: 2500, y: 100, width: 300, height: 340 };
+  const left = { x: 50, y: 60, width: 300, height: 340 };
+  const d = dir();
+  const s = new Store(d);
+  const n = s.create({ title: 'a' });
+  s.setMeta(n.id, { bounds: right, places: withPlace(n.places, layoutKey(dual), right) });
+  assert.equal(findPlace(n, [mon(0)]), null); // 화면 밖이면 쓰지 않는다
+  s.setMeta(n.id, { bounds: left, places: withPlace(n.places, layoutKey([mon(0)]), left) });
+  s.flush();
+  const r = new Store(d).get(n.id);
+  assert.deepEqual(findPlace(r, [...dual].reverse()), right);
+  assert.deepEqual(findPlace(r, [mon(0)]), left);
+});
