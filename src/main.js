@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, dialog, globalShortcut, nativeTheme, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, dialog, globalShortcut, nativeTheme, protocol, shell } = require('electron');
 const path = require('node:path');
 const { Store } = require('./store');
 const { layoutKey, findPlace, withPlace, same } = require('./placement');
@@ -10,6 +10,8 @@ const NOTE_SIZE = { width: 300, height: 340 };
 
 if (process.env.MEMO_DATA_DIR) app.setPath('userData', process.env.MEMO_DATA_DIR);
 else app.setPath('userData', path.join(app.getPath('appData'), 'Memo'));
+// 저장된 이미지를 화면에 보여 주는 전용 주소 (memo-image://i/파일이름)
+protocol.registerSchemesAsPrivileged([{ scheme: 'memo-image', privileges: { standard: true, secure: true } }]);
 app.setAppUserModelId('com.susu418.memo');
 
 let store;
@@ -211,6 +213,29 @@ function registerIpc() {
     }
     refreshList();
   });
+  ipcMain.handle('image:add', (_e, id, bytes) => {
+    try {
+      const name = store.addImage(id, Buffer.from(bytes));
+      refreshList();
+      return { name };
+    } catch (e) {
+      return { error: e.message };
+    }
+  });
+  ipcMain.handle('image:remove', async (e, id, name) => {
+    const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(e.sender), {
+      type: 'warning', buttons: ['삭제', '취소'], defaultId: 1, cancelId: 1, noLink: true,
+      message: '이 이미지를 삭제할까요?', detail: '이미지는 휴지통에 남지 않습니다.',
+    });
+    if (response !== 0) return false;
+    store.removeImage(id, name);
+    refreshList();
+    return true;
+  });
+  ipcMain.on('image:open', (_e, name) => {
+    const file = store.images.path(name);
+    if (file) shell.openPath(file);
+  });
   ipcMain.on('note:new', newNote);
   ipcMain.on('note:open', (_e, id) => { openNote(id); refreshList(); });
   ipcMain.on('note:close', (_e, id) => closeNote(id));
@@ -270,6 +295,10 @@ if (!app.requestSingleInstanceLock()) {
     };
     Menu.setApplicationMenu(null);
     store.purgeOld();
+    protocol.handle('memo-image', (req) => {
+      const image = store.images.read(new URL(req.url).pathname.slice(1));
+      return image ? new Response(image.data, { headers: { 'content-type': image.type } }) : new Response(null, { status: 404 });
+    });
     registerIpc();
     buildTray();
     for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, onLayoutChange);

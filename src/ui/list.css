@@ -20,3 +20,4 @@ button.main:hover { background: none; }
 .acts { display: flex; flex-direction: column; gap: 3px; }
 .acts button { font-size: 12px; padding: 3px 7px; white-space: nowrap; }
 .blank { text-align: center; color: var(--faint); margin-top: 56px; line-height: 1.7; }
+.thumb { display: block; max-width: 100%; max-height: 72px; margin-top: 6px; border-radius: 4px; }

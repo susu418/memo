@@ -81,6 +81,76 @@ function addTodo() {
   renderTodos(note.todos.length - 1);
 }
 
+let toastTimer;
+function toast(message) {
+  $('toast').textContent = message;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 5000);
+}
+
+function imageBox(name) {
+  const img = el('img', { alt: '첨부 이미지', draggable: false });
+  const view = el('button', { className: 'view', title: '클릭하면 원본 크기로 열기', onclick: () => memo.openImage(name) }, img);
+  const del = el('button', { className: 'del', textContent: '✕', title: '이미지 삭제', onclick: async () => {
+    if (!(await memo.removeImage(id, name))) return;
+    note.images = note.images.filter((n) => n !== name);
+    box.remove();
+    $('images').parentElement.classList.toggle('has-images', note.images.length > 0);
+  } });
+  const box = el('figure', { className: 'image' }, view, del);
+  const size = (w, h) => { box.style.setProperty('--w', w); box.style.setProperty('--h', h); };
+  size(1, 0); // 불러오기 전에는 자리를 차지하지 않는다
+  img.onload = () => size(img.naturalWidth, img.naturalHeight);
+  img.onerror = () => { box.classList.add('missing'); view.replaceWith('이미지 파일을 열 수 없습니다.'); };
+  img.src = imageUrl(name);
+  return box;
+}
+
+function renderImages() {
+  $('images').replaceChildren(...note.images.map(imageBox));
+  $('images').parentElement.classList.toggle('has-images', note.images.length > 0);
+}
+
+async function addImages(files) {
+  for (const file of files) {
+    const { name, error } = await memo.addImage(id, new Uint8Array(await file.arrayBuffer()));
+    if (error) { toast(error); continue; }
+    note.images.push(name);
+    const box = imageBox(name);
+    box.querySelector('img').addEventListener('load', () => box.scrollIntoView({ block: 'nearest' }), { once: true });
+    $('images').append(box);
+    $('images').parentElement.classList.add('has-images');
+  }
+}
+
+function initImages() {
+  renderImages();
+  $('addImage').onclick = () => $('file').click();
+  $('file').onchange = async () => { await addImages([...$('file').files]); $('file').value = ''; };
+  document.addEventListener('paste', (e) => {
+    // 엑셀·워드는 글자와 그림을 함께 복사하므로, 글자가 있으면 글자로 붙여넣는다
+    const files = [...e.clipboardData.files];
+    if (!files.length || e.clipboardData.getData('text/plain').trim()) return;
+    e.preventDefault();
+    addImages(files);
+  });
+  const hasFiles = (e) => e.dataTransfer.types.includes('Files');
+  document.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    document.body.classList.add('dropping');
+  });
+  document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
+  document.addEventListener('drop', (e) => {
+    document.body.classList.remove('dropping');
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    addImages([...e.dataTransfer.files]);
+  });
+}
+
 function render() {
   document.body.dataset.color = note.color;
   document.body.classList.toggle('finished', !!note.doneAt);
@@ -129,6 +199,7 @@ async function init() {
   render();
   renderTodos();
   renderProgress();
+  initImages();
 
   $('title').oninput = (e) => save({ title: e.target.value });
   $('title').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing && !e.ctrlKey) { e.preventDefault(); $('body').focus(); } };

@@ -83,3 +83,22 @@ test('모니터 구성마다 위치를 따로 기억하고 저장 후에도 유�
   assert.deepEqual(findPlace(r, [...dual].reverse()), right);
   assert.deepEqual(findPlace(r, [mon(0)]), left);
 });
+
+test('이미지는 파일로 저장하고, 메모를 완전히 지울 때 함께 지운다', () => {
+  const d = dir();
+  const s = new Store(d);
+  const n = s.create();
+  const png = Buffer.from('89504e470d0a1a0a00', 'hex');
+  const name = s.addImage(n.id, png);
+  assert.equal(s.isEmpty(n), false);
+  assert.throws(() => s.addImage(n.id, Buffer.from('<svg>')), /지원하지 않는/);
+  assert.equal(s.images.path('../notes.json'), null);
+  s.trash(n.id);
+  s.flush();
+  const r = new Store(d);
+  assert.deepEqual(r.get(n.id).images, [name]);
+  assert.deepEqual(r.images.read(name).data, png); // 휴지통에 있는 동안은 유지
+  r.emptyTrash();
+  assert.equal(r.images.read(name), null);
+  r.flush();
+});

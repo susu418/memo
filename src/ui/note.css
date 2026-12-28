@@ -18,7 +18,8 @@ main > * { flex: none; }
 .todo.done textarea { text-decoration: line-through; color: var(--faint); }
 .todo button { visibility: hidden; width: 20px; height: 20px; font-size: 11px; flex: none; }
 .todo:hover button, .todo:focus-within button { visibility: visible; }
-#add { align-self: flex-start; font-size: 12.5px; color: var(--sub); padding: 3px 6px; margin: 1px 0 5px -6px; }
+#adds { display: flex; gap: 4px; margin: 1px 0 5px -6px; }
+#adds button { font-size: 12.5px; color: var(--sub); padding: 3px 6px; }
 #body { flex: 1 0 auto; min-height: 60px; line-height: 1.55; field-sizing: content; }
 footer { display: flex; align-items: center; padding: 5px 8px 7px; }
 footer button { font-size: 12px; padding: 4px 9px; }
@@ -41,3 +42,17 @@ body.finished #title, body.finished #body { text-decoration: line-through; color
 .danger { color: var(--danger); }
 .primary { background: #2f7d4f; color: #fff; }
 .primary:hover { background: #25653f; }
+
+/* 이미지: 메모의 폭과 남은 높이에 맞춰 줄어들고, 원본보다 커지지는 않는다 */
+main.has-images #body { flex: none; min-height: 1.55em; }
+#images { flex: 1 0 auto; display: flex; flex-direction: column; gap: 8px; margin-top: 6px; container-type: inline-size; }
+#images:empty { display: none; }
+.image { --fit: min(var(--h) * 1px, 100cqw * var(--h) / var(--w)); position: relative; margin: 0; flex: 1 1 0; min-height: min(140px, var(--fit)); max-height: var(--fit); }
+.image .view { position: absolute; inset: 0; width: 100%; height: 100%; cursor: zoom-in; }
+.image .view:hover { background: none; }
+.image img { display: block; width: 100%; height: 100%; object-fit: scale-down; object-position: left top; border-radius: 4px; }
+.image .del { position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; font-size: 12px; background: #000000b8; color: #fff; opacity: 0; }
+.image:hover .del, .image:focus-within .del { opacity: 1; }
+.image.missing { min-height: 0; max-height: none; flex: none; padding: 8px 34px 8px 8px; font-size: 12px; color: var(--sub); border: 1px dashed var(--line); border-radius: 4px; }
+body.dropping main { outline: 2px dashed var(--focus); outline-offset: -5px; }
+#toast { position: absolute; z-index: 6; left: 8px; right: 8px; bottom: 42px; padding: 8px 10px; border-radius: 6px; background: var(--text); color: var(--invert); font-size: 12.5px; }

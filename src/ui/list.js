@@ -16,17 +16,19 @@ const SORT = {
 function card(n) {
   const todos = n.todos.filter((t) => t.text.trim());
   const lines = [...todos.map((t) => `${t.done ? '☑' : '☐'} ${t.text}`), ...n.body.split('\n').filter((s) => s.trim())];
-  const name = n.title.trim() || (lines.length ? lines.shift() : '새 메모');
+  const name = n.title.trim() || (lines.length ? lines.shift() : n.images.length ? '이미지 메모' : '새 메모');
   const meta = el('div', { className: 'meta' });
   if (n.due) {
     const info = dueInfo(n.due);
     meta.append(el('span', { className: `due ${tab === 'active' ? info.state : ''}`, textContent: `⏰ ${info.text}` }));
   }
   if (todos.length) meta.append(el('span', { textContent: `할 일 ${todos.filter((t) => t.done).length}/${todos.length}` }));
+  if (n.images.length) meta.append(el('span', { textContent: `이미지 ${n.images.length}` }));
   const stamp = new Date(n.deletedAt || n.doneAt || n.updatedAt);
   meta.append(el('span', { textContent: `${stamp.getMonth() + 1}/${stamp.getDate()} ${{ active: '수정', done: '완료', trash: '삭제' }[tab]}` }));
 
   const parts = [el('div', { className: 'name', textContent: name }), el('div', { className: 'preview', textContent: lines.slice(0, 6).join('\n') }), meta];
+  if (n.images.length) parts.splice(2, 0, el('img', { className: 'thumb', src: imageUrl(n.images[0]), alt: '', onerror: (e) => e.target.remove() }));
   const box = el('div', { className: `card ${tab}` });
   box.dataset.color = n.color;
   if (tab === 'trash') {

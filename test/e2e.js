@@ -141,6 +141,63 @@ const giveUp = setTimeout(() => { console.error('전체 시간 초과'); process
   await list.click('.acts button:has-text("복원")');
   await until(async () => (await list.textContent('[data-tab=done]')) === '완료 1', '복원');
 
+  // 이미지: 캡처 이미지를 붙여넣으면 메모 안에 맞춰지고, 창 크기를 바꾸면 따라 바뀐다
+  const copyImage = (w, h) => app.evaluate(({ clipboard, nativeImage, ClipboardItem }, s) => {
+    const px = Buffer.alloc(s.w * s.h * 4);
+    for (let i = 0; i < px.length; i += 4) { px[i] = (i / 4 % s.w) * 255 / s.w; px[i + 1] = 150; px[i + 2] = Math.floor(i / 4 / s.w) * 255 / s.h; px[i + 3] = 255; }
+    const png = nativeImage.createFromBitmap(px, { width: s.w, height: s.h }).toPNG();
+    return clipboard.write([new ClipboardItem({ 'image/png': new Blob([png], { type: 'image/png' }) })]);
+  }, { w, h });
+  const resizeNote = (w, h) => app.evaluate(({ BrowserWindow }, s) => {
+    BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('note.html')).setSize(s.w, s.h);
+  }, { w, h });
+  const imageFits = () => note.evaluate(() => {
+    const main = document.querySelector('main').getBoundingClientRect();
+    return [...document.querySelectorAll('.image')].every((f) => {
+      const r = f.getBoundingClientRect();
+      return r.height > 20 && r.left >= main.left && r.right <= main.right;
+    }) && document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth;
+  });
+  const boxOf = () => note.locator('.image').first().boundingBox();
+  await copyImage(1600, 700);
+  await note.click('#body');
+  await note.keyboard.press('Control+V');
+  await until(async () => (await note.locator('.image').count()) === 1 && (await imageFits()), '이미지 붙여넣기');
+  await wait(200);
+  await shot(note, 'image-default');
+  const small = await boxOf();
+  await resizeNote(560, 560);
+  await until(async () => (await boxOf()).width > small.width + 200, '창을 키우면 이미지도 커짐');
+  assert.ok(await imageFits());
+  await wait(200);
+  await shot(note, 'image-large');
+  await copyImage(500, 1600); // 세로로 긴 이미지
+  await note.keyboard.press('Control+V');
+  await until(async () => (await note.locator('.image').count()) === 2 && (await imageFits()), '세로 이미지');
+  await wait(200);
+  await shot(note, 'image-two');
+  assert.equal(fs.readdirSync(path.join(data, 'images')).length, 2);
+  // 글자와 그림이 함께 복사된 경우(엑셀 등)는 글자로
+  await app.evaluate(({ clipboard, nativeImage, ClipboardItem }) => {
+    const png = nativeImage.createFromBitmap(Buffer.alloc(400, 255), { width: 10, height: 10 }).toPNG();
+    return clipboard.write([new ClipboardItem({ 'text/plain': '합계', 'image/png': new Blob([png], { type: 'image/png' }) })]);
+  });
+  await note.click('#body');
+  await note.keyboard.press('Control+V');
+  await until(async () => (await note.inputValue('#body')).includes('합계'), '글자 우선');
+  assert.equal(await note.locator('.image').count(), 2);
+  // 이미지가 아닌 파일은 거절하고 안내
+  await note.setInputFiles('#file', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('not an image') });
+  await until(() => note.locator('#toast').isVisible(), '형식 안내');
+  assert.equal(await note.locator('.image').count(), 2);
+  await list.click('[data-tab=active]');
+  await until(async () => (await list.locator('.thumb').count()) === 1, '목록 미리보기');
+  await shot(list, 'image-list');
+  await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0 }); });
+  await note.locator('.image').nth(1).hover();
+  await note.locator('.image .del').nth(1).click();
+  await until(() => fs.readdirSync(path.join(data, 'images')).length === 1, '이미지 삭제');
+
   // 모니터 구성별 위치: 두 번째 모니터에 놓고, 뽑았다가 다시 연결하면 제자리로
   const setDisplays = (n) => app.evaluate(({ screen }, count) => {
     global.realDisplays ??= screen.getAllDisplays();
@@ -165,6 +222,7 @@ const giveUp = setTimeout(() => { console.error('전체 시간 초과'); process
   await wait(1300);
   assert.ok((await position())[0] < width, '모니터가 하나면 보이는 화면으로');
   await move(200, 150);
+  await resizeNote(420, 460);
   await wait(1000);
   await setDisplays(2);
   await until(async () => near(await position(), width + 120, 90), '두 번째 모니터 위치 복귀');
@@ -178,6 +236,9 @@ const giveUp = setTimeout(() => { console.error('전체 시간 초과'); process
   note = notesOf(app)[0];
   await until(async () => (await note.inputValue('#title')) === '부가세 신고', '내용 복원');
   assert.ok(near(await position(), 200, 150), '재실행 후 위치 복원');
+  const size = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('note.html')).getSize());
+  assert.ok(near(size, 420, 460), `재실행 후 크기 복원 (${size})`);
+  await until(() => note.evaluate(() => document.querySelector('.image img')?.naturalWidth > 0), '재실행 후 이미지 복원');
   assert.equal(await note.locator('.todo.done').count(), 1);
   assert.equal(await note.getAttribute('body', 'data-color'), 'green');
 

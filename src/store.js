@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { cleanPlaces } = require('./placement');
+const { Images, isImageName } = require('./images');
 
 const COLORS = ['yellow', 'green', 'pink', 'purple', 'blue', 'gray', 'white'];
 const TRASH_DAYS = 30;
@@ -34,6 +35,7 @@ function normalize(raw) {
     open: raw.open === true,
     bounds: raw.bounds && typeof raw.bounds === 'object' ? raw.bounds : null,
     places: cleanPlaces(raw.places),
+    images: Array.isArray(raw.images) ? raw.images.filter(isImageName) : [],
     createdAt: raw.createdAt || Date.now(),
     updatedAt: raw.updatedAt || Date.now(),
   };
@@ -47,6 +49,7 @@ class Store {
     this.file = path.join(dir, 'notes.json');
     this.backup = path.join(dir, 'notes.backup.json');
     fs.mkdirSync(dir, { recursive: true });
+    this.images = new Images(dir);
     this.notes = [];
     this.settings = { ...DEFAULT_SETTINGS };
     this.timer = null;
@@ -130,17 +133,43 @@ class Store {
   setDone(id, done) { this.setMeta(id, { doneAt: done ? Date.now() : null }); }
   trash(id) { this.setMeta(id, { deletedAt: Date.now(), open: false }); }
   restore(id) { this.setMeta(id, { deletedAt: null }); }
-  remove(id) { this.notes = this.notes.filter((n) => n.id !== id); this.save(); }
-  emptyTrash() { this.notes = this.notes.filter((n) => !n.deletedAt); this.save(); }
+  remove(id) { this.discard((n) => n.id === id); }
+  emptyTrash() { this.discard((n) => n.deletedAt); }
+
+  // 메모를 완전히 지우고 딸린 이미지 파일도 지운다
+  discard(match) {
+    const gone = this.notes.filter(match);
+    if (!gone.length) return;
+    this.notes = this.notes.filter((n) => !gone.includes(n));
+    this.save();
+    this.images.remove(gone.flatMap((n) => n.images));
+  }
+
+  addImage(id, bytes) {
+    const n = this.get(id);
+    if (!n) throw new Error('메모를 찾을 수 없습니다.');
+    const name = this.images.add(bytes);
+    n.images.push(name);
+    n.updatedAt = Date.now();
+    this.save();
+    return name;
+  }
+
+  removeImage(id, name) {
+    const n = this.get(id);
+    if (!n || !n.images.includes(name)) return;
+    n.images = n.images.filter((x) => x !== name);
+    n.updatedAt = Date.now();
+    this.save();
+    this.images.remove([name]);
+  }
 
   purgeOld(now = Date.now()) {
-    const before = this.notes.length;
-    this.notes = this.notes.filter((n) => !n.deletedAt || now - n.deletedAt < TRASH_DAYS * DAY);
-    if (this.notes.length !== before) this.save();
+    this.discard((n) => n.deletedAt && now - n.deletedAt >= TRASH_DAYS * DAY);
   }
 
   isEmpty(n) {
-    return !n.title.trim() && !n.body.trim() && !n.todos.some((t) => t.text.trim()) && !n.due;
+    return !n.title.trim() && !n.body.trim() && !n.todos.some((t) => t.text.trim()) && !n.due && !n.images.length;
   }
 
   // 알림을 울려야 할 메모를 꺼내고 울림 처리한다

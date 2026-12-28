@@ -4,6 +4,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('memo', {
   get: (id) => ipcRenderer.invoke('note:get', id),
   update: (id, patch) => ipcRenderer.send('note:update', id, patch),
+  addImage: (id, bytes) => ipcRenderer.invoke('image:add', id, bytes),
+  removeImage: (id, name) => ipcRenderer.invoke('image:remove', id, name),
+  openImage: (name) => ipcRenderer.send('image:open', name),
   create: () => ipcRenderer.send('note:new'),
   open: (id) => ipcRenderer.send('note:open', id),
   close: (id) => ipcRenderer.send('note:close', id),

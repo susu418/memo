@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src memo-image:">
 <title>메모</title>
 <link rel="stylesheet" href="common.css">
 <link rel="stylesheet" href="note.css">
@@ -25,14 +25,17 @@
   <input id="title" placeholder="제목" maxlength="200" aria-label="제목">
   <div id="progress" hidden><div class="track"><div id="fill"></div></div><span id="count"></span></div>
   <ul id="todos"></ul>
-  <button id="add">＋ 할 일 추가</button>
+  <div id="adds"><button id="add">＋ 할 일 추가</button><button id="addImage" title="캡처한 뒤 Ctrl+V로 붙여넣거나 파일을 끌어다 놓아도 됩니다">＋ 이미지</button></div>
+  <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" multiple hidden>
   <textarea id="body" placeholder="메모를 입력하세요" aria-label="메모 내용"></textarea>
+  <div id="images"></div>
 </main>
 <footer>
   <button id="dueBtn" title="마감 시간에 알림">⏰ 마감</button>
   <span class="space"></span>
   <button id="done">✓ 완료</button>
 </footer>
+<div id="toast" role="status" hidden></div>
 <div id="duePop" hidden>
   <label for="dueInput">마감 일시 (시간이 되면 알림)</label>
   <input id="dueInput" type="datetime-local" max="9999-12-31T23:59">
