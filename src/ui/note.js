@@ -1,7 +1,7 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const id = new URLSearchParams(location.search).get('id');
-const COLORS = { yellow: '노랑', green: '초록', pink: '분홍', purple: '보라', blue: '파랑', gray: '회색', white: '무채색' };
+const COLORS = { yellow: '형광 노랑', green: '초록', pink: '분홍', purple: '보라', blue: '파랑', gray: '회색', white: '무채색' };
 let note;
 let settings;
 

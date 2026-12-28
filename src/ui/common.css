@@ -12,7 +12,7 @@ button:hover { background: rgb(var(--k) / 10%); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
 ::placeholder { color: var(--faint); opacity: 1; }
 [hidden] { display: none !important; }
-[data-color=yellow] { --bg: #fff7d1; --bar: #ffe88a; }
+[data-color=yellow] { --bg: #ffff66; --bar: #f2ea00; }
 [data-color=green]  { --bg: #e6f6df; --bar: #bfe5b1; }
 [data-color=pink]   { --bg: #ffe6f0; --bar: #ffc1da; }
 [data-color=purple] { --bg: #f1e8ff; --bar: #d9c2ff; }
@@ -34,7 +34,7 @@ button:hover { background: rgb(var(--k) / 10%); }
     --k: 255 255 255; --sub: #d6d4cd; --faint: #b9b7b0; --line: #b9b7b0; --text: #f1efe9; --text-hover: #d5d3cc; --invert: #232323; --page: #202020; --pop: #333;
     --box: #00000040; --danger: #ff9a9a; --focus: #8ec5ff; --fill: #5cc489; --soon: #6b4713; --soon-text: #ffe0ad;
   }
-  [data-color=yellow] { --bg: #37321f; --bar: #62531a; --dot: #e3c23c; }
+  [data-color=yellow] { --bg: #35351a; --bar: #625f00; --dot: #f5f01e; }
   [data-color=green]  { --bg: #26342a; --bar: #37643d; --dot: #6cbf78; }
   [data-color=pink]   { --bg: #3a2830; --bar: #7d3d59; --dot: #e07aa6; }
   [data-color=purple] { --bg: #302a3d; --bar: #5f4889; --dot: #a98be0; }

@@ -107,6 +107,19 @@ test('목록에서 완료를 해제하면 열려 있는 메모 창도 바뀐다'
     await until(async () => /완료/.test(await page('a').textContent('#done')), '메모 창 갱신', 3000);
   }));
 
+test('완료 탭의 복구 버튼은 삭제 왼쪽에 있고 메모를 진행 중으로 되돌린다', opts, () =>
+  withApp([{ id: 'a', doneAt: 1000 }, { id: 'b' }], async ({ list, saved }) => {
+    assert.deepEqual(await list().locator('.acts button').allTextContents(), ['삭제']); // 진행 중 탭에는 없음
+    await list().click('[data-tab=done]');
+    const box = (name) => list().locator('.acts button', { hasText: name }).boundingBox();
+    const [restore, del] = [await box('복구'), await box('삭제')];
+    assert.ok(restore.x + restore.width <= del.x && Math.abs(restore.y - del.y) < 2, '삭제 버튼 왼쪽');
+    if (process.env.SHOT) await list().screenshot({ path: process.env.SHOT });
+    await list().click('.acts button:has-text("복구")');
+    await until(async () => (await list().textContent('[data-tab=active]')) === '진행 중 2', '진행 중으로 이동', 3000);
+    await until(() => saved().find((n) => n.id === 'a').doneAt === null, '저장', 3000);
+  }));
+
 test('윈도우 종료를 취소한 뒤 닫은 메모는 닫힌 것으로 기억한다', opts, () =>
   withApp([{ id: 'a' }, { id: 'b' }], async ({ app, page, saved }) => {
     const emit = (ev) => app.evaluate(({ BrowserWindow }, v) => { BrowserWindow.getAllWindows()[0].emit(v, {}); }, ev);

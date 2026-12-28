@@ -134,7 +134,7 @@ const giveUp = setTimeout(() => { console.error('전체 시간 초과'); process
   await until(async () => (await list.textContent('#list')).includes('회의'), '완료 탭');
   assert.deepEqual(await lowContrast(list), [], '완료 탭 글자 대비');
   await shot(list, 'dark-list-done');
-  await list.click('.acts button');
+  await list.click('.acts button:has-text("삭제")');
   await list.click('[data-tab=trash]');
   await until(async () => (await list.locator('.acts button', { hasText: '복원' }).count()) === 1, '휴지통');
   assert.deepEqual(await lowContrast(list), [], '휴지통 글자 대비');
