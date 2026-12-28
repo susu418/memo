@@ -1,0 +1,73 @@
+'use strict';
+const $ = (id) => document.getElementById(id);
+const TABS = { active: '진행 중', done: '완료', trash: '휴지통' };
+const EMPTY = { active: '진행 중인 메모가 없습니다.\n‘새 메모’를 눌러 시작하세요.', done: '완료한 메모가 여기에 모입니다.', trash: '휴지통이 비어 있습니다.' };
+let tab = 'active';
+let notes = [];
+
+const tabOf = (n) => (n.deletedAt ? 'trash' : n.doneAt ? 'done' : 'active');
+const SORT = {
+  // 마감이 있는 메모를 급한 순으로 먼저, 나머지는 최근 수정 순
+  active: (a, b) => (a.due || b.due ? (a.due ?? 8e15) - (b.due ?? 8e15) : 0) || b.updatedAt - a.updatedAt,
+  done: (a, b) => b.doneAt - a.doneAt,
+  trash: (a, b) => b.deletedAt - a.deletedAt,
+};
+
+function card(n) {
+  const todos = n.todos.filter((t) => t.text.trim());
+  const lines = [...todos.map((t) => `${t.done ? '☑' : '☐'} ${t.text}`), ...n.body.split('\n').filter((s) => s.trim())];
+  const name = n.title.trim() || (lines.length ? lines.shift() : '새 메모');
+  const meta = el('div', { className: 'meta' });
+  if (n.due) {
+    const info = dueInfo(n.due);
+    meta.append(el('span', { className: `due ${tab === 'active' ? info.state : ''}`, textContent: `⏰ ${info.text}` }));
+  }
+  if (todos.length) meta.append(el('span', { textContent: `할 일 ${todos.filter((t) => t.done).length}/${todos.length}` }));
+  const stamp = new Date(n.deletedAt || n.doneAt || n.updatedAt);
+  meta.append(el('span', { textContent: `${stamp.getMonth() + 1}/${stamp.getDate()} ${{ active: '수정', done: '완료', trash: '삭제' }[tab]}` }));
+
+  const parts = [el('div', { className: 'name', textContent: name }), el('div', { className: 'preview', textContent: lines.slice(0, 6).join('\n') }), meta];
+  const box = el('div', { className: `card ${tab}` });
+  box.dataset.color = n.color;
+  if (tab === 'trash') {
+    box.append(el('div', { className: 'main' }, ...parts), el('div', { className: 'acts' },
+      el('button', { textContent: '복원', onclick: () => memo.restore(n.id) }),
+      el('button', { textContent: '영구 삭제', onclick: () => memo.remove(n.id) })));
+  } else {
+    const check = el('input', { type: 'checkbox', className: 'check', checked: !!n.doneAt, title: n.doneAt ? '다시 진행' : '완료 처리', onchange: () => memo.done(n.id, check.checked) });
+    check.setAttribute('aria-label', `완료: ${name}`);
+    box.append(check, el('button', { className: 'main', title: '메모 열기', onclick: () => memo.open(n.id) }, ...parts),
+      el('div', { className: 'acts' }, el('button', { textContent: '삭제', onclick: () => memo.trash(n.id) })));
+  }
+  return box;
+}
+
+function render() {
+  const q = $('search').value.trim().toLowerCase();
+  const hit = notes.filter((n) => !q || [n.title, n.body, ...n.todos.map((t) => t.text)].join('\n').toLowerCase().includes(q));
+  for (const b of $('tabs').children) {
+    const t = b.dataset.tab;
+    b.textContent = `${TABS[t]} ${hit.filter((n) => tabOf(n) === t).length}`;
+    b.setAttribute('aria-pressed', t === tab);
+  }
+  const shown = hit.filter((n) => tabOf(n) === tab).sort(SORT[tab]);
+  $('trashBar').hidden = tab !== 'trash' || !notes.some((n) => n.deletedAt);
+  const top = $('list').scrollTop;
+  $('list').replaceChildren(...(shown.length ? shown.map(card)
+    : [el('div', { className: 'blank', innerText: q ? '검색 결과가 없습니다.' : EMPTY[tab] })]));
+  $('list').scrollTop = top;
+}
+
+async function reload() { ({ notes } = await memo.list()); render(); }
+
+$('tabs').onclick = (e) => { if (e.target.dataset.tab) { tab = e.target.dataset.tab; render(); } };
+$('search').oninput = render;
+$('new').onclick = () => memo.create();
+$('empty').onclick = () => memo.remove(null);
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && !e.altKey && e.code === 'KeyN') { e.preventDefault(); memo.create(); }
+  if (e.ctrlKey && e.code === 'KeyF') { e.preventDefault(); $('search').focus(); }
+});
+memo.onListChanged(reload);
+setInterval(render, 60000);
+reload();

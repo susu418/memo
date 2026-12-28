@@ -1,0 +1,23 @@
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font-family: "Malgun Gothic", "맑은 고딕", "NanumGothic", sans-serif; font-size: 14px; color: #2b2a26; overflow: hidden; }
+button, input, textarea { font: inherit; color: inherit; }
+button { background: none; border: 0; border-radius: 5px; cursor: pointer; padding: 0; }
+button:hover { background: #0000001a; }
+:focus-visible { outline: 2px solid #1f5fae; outline-offset: -1px; }
+[hidden] { display: none !important; }
+[data-color=yellow] { --bg: #fff7d1; --bar: #ffe88a; }
+[data-color=green]  { --bg: #e6f6df; --bar: #bfe5b1; }
+[data-color=pink]   { --bg: #ffe6f0; --bar: #ffc1da; }
+[data-color=purple] { --bg: #f1e8ff; --bar: #d9c2ff; }
+[data-color=blue]   { --bg: #e1f1fd; --bar: #b0dbf8; }
+[data-color=gray]   { --bg: #eeeeec; --bar: #d3d3d0; }
+[data-color=white]  { --bg: #ffffff; --bar: #ececea; }
+.due { font-size: 12px; padding: 2px 7px; border-radius: 9px; background: #0000000f; white-space: nowrap; }
+.due.soon { background: #ffd9a0; color: #6b3a00; }
+.due.late { background: #c62f2f; color: #fff; }
+.check { appearance: none; flex: none; width: 17px; height: 17px; margin: 0; border: 1.5px solid #00000080; border-radius: 4px; background: #ffffffb0; cursor: pointer; display: grid; place-content: center; }
+.check:checked { background: #2f7d4f; border-color: #2f7d4f; }
+.check:checked::after { content: ""; width: 9px; height: 5px; border: solid #fff; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+::-webkit-scrollbar { width: 8px; }
+::-webkit-scrollbar-thumb { background: #00000030; border-radius: 4px; }

@@ -1,0 +1,19 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('memo', {
+  get: (id) => ipcRenderer.invoke('note:get', id),
+  update: (id, patch) => ipcRenderer.send('note:update', id, patch),
+  create: () => ipcRenderer.send('note:new'),
+  open: (id) => ipcRenderer.send('note:open', id),
+  close: (id) => ipcRenderer.send('note:close', id),
+  done: (id, done) => ipcRenderer.send('note:done', id, done),
+  trash: (id) => ipcRenderer.send('note:trash', id),
+  restore: (id) => ipcRenderer.send('note:restore', id),
+  remove: (id) => ipcRenderer.invoke('trash:remove', id),
+  showList: () => ipcRenderer.send('list:show'),
+  list: () => ipcRenderer.invoke('list:get'),
+  setFont: (size) => ipcRenderer.send('settings:font', size),
+  onListChanged: (fn) => ipcRenderer.on('list:changed', () => fn()),
+  onSettings: (fn) => ipcRenderer.on('settings:changed', (_e, s) => fn(s)),
+});

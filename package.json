@@ -1,0 +1,50 @@
+{
+  "name": "memo",
+  "productName": "메모",
+  "version": "1.0.0",
+  "description": "할 일 체크와 마감 알림이 되는 윈도우용 스티커 메모",
+  "author": "susu418",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/store.test.js",
+    "test:e2e": "node test/e2e.js",
+    "dist": "electron-builder --win --x64 --publish never"
+  },
+  "build": {
+    "appId": "com.susu418.memo",
+    "productName": "메모",
+    "executableName": "Memo",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "electronLanguages": [
+      "ko",
+      "en-US"
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Memo-Setup-${version}.${ext}",
+      "shortcutName": "메모",
+      "deleteAppDataOnUninstall": false
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "playwright": "^1.63.0"
+  }
+}

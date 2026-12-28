@@ -1,0 +1,165 @@
+'use strict';
+const $ = (id) => document.getElementById(id);
+const id = new URLSearchParams(location.search).get('id');
+const COLORS = { yellow: '노랑', green: '초록', pink: '분홍', purple: '보라', blue: '파랑', gray: '회색', white: '흰색' };
+let note;
+let settings;
+
+function save(patch) {
+  Object.assign(note, patch);
+  memo.update(id, patch);
+}
+const saveTodos = () => { save({ todos: note.todos }); renderProgress(); };
+
+function renderProgress() {
+  const items = note.todos.filter((t) => t.text.trim());
+  const done = items.filter((t) => t.done).length;
+  $('progress').hidden = !items.length;
+  $('count').textContent = `${done}/${items.length}`;
+  $('fill').style.width = items.length ? `${(done / items.length) * 100}%` : '0';
+  $('done').classList.toggle('ready', !note.doneAt && items.length > 0 && done === items.length);
+}
+
+function renderTodos(focusAt = -1, caret = null) {
+  $('todos').replaceChildren(...note.todos.map((t, i) => {
+    const check = el('input', { type: 'checkbox', className: 'check', checked: t.done, title: '완료 표시' });
+    const text = el('textarea', { value: t.text, rows: 1, placeholder: '할 일' });
+    const li = el('li', { className: t.done ? 'todo done' : 'todo' }, check, text,
+      el('button', { textContent: '✕', title: '할 일 삭제', onclick: () => { note.todos.splice(i, 1); saveTodos(); renderTodos(); } }));
+    check.setAttribute('aria-label', `완료: ${t.text}`);
+    check.onchange = () => { t.done = check.checked; li.classList.toggle('done', t.done); saveTodos(); };
+    text.oninput = () => { t.text = text.value.replace(/\n/g, ' '); saveTodos(); };
+    text.onpaste = (e) => { // 여러 줄 붙여넣기는 줄마다 할 일로 나눈다
+      const lines = e.clipboardData.getData('text').split(/\r?\n/).filter((l) => l.trim());
+      if (lines.length < 2) return;
+      e.preventDefault();
+      const tail = t.text.slice(text.selectionEnd);
+      const last = lines.at(-1).length;
+      t.text = t.text.slice(0, text.selectionStart) + lines[0];
+      lines[lines.length - 1] += tail;
+      note.todos.splice(i + 1, 0, ...lines.slice(1).map((l) => ({ text: l, done: false })));
+      saveTodos();
+      renderTodos(i + lines.length - 1, last);
+    };
+    text.onkeydown = (e) => {
+      if (e.isComposing) return; // 한글 조합 중 Enter 중복 입력 방지
+      if (e.key === 'Enter' && !e.ctrlKey) {
+        e.preventDefault();
+        const at = text.selectionStart;
+        const rest = t.text.slice(text.selectionEnd);
+        t.text = t.text.slice(0, at);
+        note.todos.splice(i + 1, 0, { text: rest, done: false });
+        saveTodos();
+        renderTodos(i + 1, 0);
+      } else if (e.key === 'Backspace' && !text.value) {
+        e.preventDefault();
+        note.todos.splice(i, 1);
+        saveTodos();
+        renderTodos(Math.max(0, i - 1));
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        const to = i + (e.key === 'ArrowUp' ? -1 : 1);
+        if (!e.altKey || !note.todos[to]) return;
+        e.preventDefault();
+        [note.todos[i], note.todos[to]] = [note.todos[to], note.todos[i]];
+        saveTodos();
+        renderTodos(to, text.selectionStart);
+      }
+    };
+    return li;
+  }));
+  const target = $('todos').children[focusAt]?.querySelector('textarea');
+  if (target) {
+    target.focus();
+    const pos = caret ?? target.value.length;
+    target.setSelectionRange(pos, pos);
+  }
+}
+
+function addTodo() {
+  note.todos.push({ text: '', done: false });
+  saveTodos();
+  renderTodos(note.todos.length - 1);
+}
+
+function render() {
+  document.body.dataset.color = note.color;
+  document.body.classList.toggle('finished', !!note.doneAt);
+  $('pin').setAttribute('aria-pressed', note.pinned);
+  $('done').textContent = note.doneAt ? '↩ 다시 진행' : '✓ 완료';
+  $('done').title = note.doneAt ? '진행 중으로 되돌리기' : '메모 전체를 완료 처리 (Ctrl+Enter)';
+  for (const b of $('colors').children) b.setAttribute('aria-pressed', b.dataset.color === note.color);
+  const info = note.due ? dueInfo(note.due) : null;
+  $('dueBtn').textContent = info ? `⏰ ${info.text}` : '⏰ 마감';
+  $('dueBtn').className = info ? `due ${note.doneAt ? '' : info.state}` : '';
+}
+
+function applyFont() { document.documentElement.style.setProperty('--fs', `${settings.fontSize}px`); }
+function hidePopups() { $('menu').hidden = true; $('duePop').hidden = true; }
+
+function toggleDone() {
+  const done = !note.doneAt;
+  note.doneAt = done ? Date.now() : null;
+  memo.done(id, done);
+  render();
+  renderProgress();
+}
+
+function openDue() {
+  const next = new Date(Date.now() + 86400000); // 기본값: 내일 오전 9시
+  next.setHours(9, 0, 0, 0);
+  $('dueInput').value = toInputValue(note.due ?? next.getTime());
+  $('duePop').hidden = false;
+  $('dueInput').focus();
+}
+
+function setDue(due) { save({ due }); hidePopups(); render(); }
+
+async function init() {
+  ({ note, settings } = await memo.get(id));
+  if (!note) return;
+  for (const [c, name] of Object.entries(COLORS)) {
+    const b = el('button', { className: 'swatch', title: name, onclick: () => { save({ color: c }); render(); } });
+    b.dataset.color = c;
+    b.setAttribute('aria-label', name);
+    $('colors').append(b);
+  }
+  $('title').value = note.title;
+  $('body').value = note.body;
+  applyFont();
+  render();
+  renderTodos();
+  renderProgress();
+
+  $('title').oninput = (e) => save({ title: e.target.value });
+  $('title').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing && !e.ctrlKey) { e.preventDefault(); $('body').focus(); } };
+  $('body').oninput = (e) => save({ body: e.target.value });
+  $('add').onclick = addTodo;
+  $('new').onclick = () => memo.create();
+  $('close').onclick = () => memo.close(id);
+  $('pin').onclick = () => { save({ pinned: !note.pinned }); render(); };
+  $('menuBtn').onclick = () => { const show = $('menu').hidden; hidePopups(); $('menu').hidden = !show; };
+  $('smaller').onclick = () => memo.setFont(settings.fontSize - 1);
+  $('bigger').onclick = () => memo.setFont(settings.fontSize + 1);
+  $('listBtn').onclick = () => { hidePopups(); memo.showList(); };
+  $('trash').onclick = () => memo.trash(id);
+  $('done').onclick = toggleDone;
+  $('dueBtn').onclick = () => { const show = $('duePop').hidden; hidePopups(); if (show) openDue(); };
+  $('dueClear').onclick = () => setDue(null);
+  $('dueSave').onclick = () => {
+    const ms = new Date($('dueInput').value).getTime();
+    if (Number.isFinite(ms)) setDue(ms); else $('dueInput').focus();
+  };
+  document.addEventListener('mousedown', (e) => {
+    if (!e.target.closest('#menu, #duePop, #menuBtn, #dueBtn')) hidePopups();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') hidePopups();
+    if (!e.ctrlKey || e.altKey || e.isComposing) return;
+    const run = { KeyN: () => memo.create(), KeyW: () => memo.close(id), KeyL: addTodo, Enter: toggleDone }[e.code];
+    if (run) { e.preventDefault(); run(); }
+  });
+  memo.onSettings((s) => { settings = s; applyFont(); });
+  setInterval(render, 30000); // D-day 표시 갱신
+  $('body').focus();
+}
+init();
