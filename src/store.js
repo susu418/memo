@@ -13,13 +13,13 @@ const DEFAULT_SETTINGS = { fontSize: 14, lastColor: 'white' };
 
 const isTime = (v) => v === null || (typeof v === 'number' && Number.isFinite(v));
 
-// 서식 구간 [시작, 길이, 서식(1~7)]: 글자 범위를 벗어나거나 겹치는 값은 버린다
+// 서식 구간 [시작, 길이, 서식(1~15)]: 글자 범위를 벗어나거나 겹치는 값은 버린다
 function cleanMarks(marks, length) {
   let end = 0;
   return (Array.isArray(marks) ? marks : []).filter((m) => {
     if (!Array.isArray(m) || m.length !== 3 || !m.every(Number.isInteger)) return false;
     const [start, size, format] = m;
-    if (start < end || size < 1 || start + size > length || format < 1 || format > 7) return false;
+    if (start < end || size < 1 || start + size > length || format < 1 || format > 15) return false;
     end = start + size;
     return true;
   });

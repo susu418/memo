@@ -132,6 +132,8 @@ test('서식 구간은 저장되고, 잘못된 구간은 버린다', () => {
   const n = s.create();
   s.update(n.id, { body: '가나다라', bodyMarks: [[0, 2, 1], [1, 2, 2], [2, 2, 7], [4, 1, 1], ['x', 1, 1]] });
   assert.deepEqual(n.bodyMarks, [[0, 2, 1], [2, 2, 7]]);
+  s.update(n.id, { bodyMarks: [[0, 1, 8], [1, 1, 15], [2, 1, 16]] }); // 취소선 8, 네 가지 모두 15
+  assert.deepEqual(n.bodyMarks, [[0, 1, 8], [1, 1, 15]]);
   s.update(n.id, { todos: [{ text: '가', done: false, marks: [[0, 1, 4]] }, { text: '나', done: true, marks: [[0, 9, 4]] }] });
   assert.deepEqual(n.todos, [{ text: '가', done: false, marks: [[0, 1, 4]] }, { text: '나', done: true }]);
   s.flush();

@@ -77,19 +77,32 @@ function renderTodos(focusAt = -1, caret = null) {
 
 function initFormat() {
   document.execCommand('styleWithCSS', false, false);
-  const buttons = [...document.querySelectorAll('.fmt')];
+  const buttons = [...document.querySelectorAll('[data-cmd]')];
   const editing = () => document.activeElement?.classList.contains('rich');
-  const refresh = () => {
-    for (const b of buttons) b.setAttribute('aria-pressed', editing() && document.queryCommandState(b.dataset.cmd));
+  // 완료한 항목에 화면에서만 긋는 줄이 취소선 서식으로 잡히지 않도록 잠시 끄고 처리한다
+  const command = (run) => {
+    document.body.classList.add('no-strike');
+    try { return run(); } finally { document.body.classList.remove('no-strike'); }
   };
+  const refresh = () => command(() => {
+    for (const b of buttons) b.setAttribute('aria-pressed', editing() && document.queryCommandState(b.dataset.cmd));
+    $('bullet').setAttribute('aria-pressed', document.activeElement === $('body') && hasBullets($('body')));
+  });
   for (const b of buttons) {
     b.onmousedown = (e) => e.preventDefault(); // 선택한 글자가 풀리지 않도록
     b.onclick = () => {
       if (!editing()) setCaret($('body'), note.body.length);
-      document.execCommand(b.dataset.cmd);
+      command(() => document.execCommand(b.dataset.cmd));
       refresh();
     };
   }
+  $('bullet').onmousedown = (e) => e.preventDefault();
+  $('bullet').onclick = () => {
+    if (editing() && document.activeElement !== $('body')) { toast('글머리 기호는 메모 본문에서 쓸 수 있습니다.'); return; }
+    if (!editing()) setCaret($('body'), note.body.length);
+    toggleBullets($('body'));
+    refresh();
+  };
   document.addEventListener('selectionchange', refresh);
   document.addEventListener('input', refresh);
 }
@@ -250,7 +263,7 @@ async function init() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') hidePopups();
     if (!e.ctrlKey || e.altKey || e.isComposing) return;
-    const run = { KeyN: () => memo.create(), KeyW: () => memo.close(id), KeyL: addTodo, Enter: toggleDone }[e.code];
+    const run = { KeyN: () => memo.create(), KeyW: () => memo.close(id), KeyL: e.shiftKey ? () => $('bullet').click() : addTodo, KeyT: () => document.querySelector('[data-cmd=strikeThrough]').click(), Enter: toggleDone }[e.code];
     if (run) { e.preventDefault(); run(); }
   });
   memo.onReopened(() => { note.doneAt = null; render(); renderProgress(); });

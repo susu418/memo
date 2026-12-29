@@ -114,10 +114,83 @@ test('완료 탭의 복구 버튼은 삭제 왼쪽에 있고 메모를 진행 �
     const box = (name) => list().locator('.acts button', { hasText: name }).boundingBox();
     const [restore, del] = [await box('복구'), await box('삭제')];
     assert.ok(restore.x + restore.width <= del.x && Math.abs(restore.y - del.y) < 2, '삭제 버튼 왼쪽');
-    if (process.env.SHOT) await list().screenshot({ path: process.env.SHOT });
+    if (process.env.SHOT_LIST) await list().screenshot({ path: process.env.SHOT_LIST });
     await list().click('.acts button:has-text("복구")');
     await until(async () => (await list().textContent('[data-tab=active]')) === '진행 중 2', '진행 중으로 이동', 3000);
     await until(() => saved().find((n) => n.id === 'a').doneAt === null, '저장', 3000);
+  }));
+
+test('취소선: 본문과 완료한 할 일에 적용·해제되고 다시 그려도 남는다', opts, () =>
+  withApp([{ id: 'a', body: '하나 둘', todos: [{ text: '신고', done: true }, { text: '납부', done: false }] }], async ({ page }) => {
+    const p = page('a');
+    const strike = '[data-cmd=strikeThrough]';
+    await p.click('#body');
+    await p.keyboard.press('Control+A');
+    await p.keyboard.press('Control+T');
+    await p.click('[data-cmd=underline]');
+    assert.deepEqual(await p.evaluate(() => note.bodyMarks), [[0, 4, 12]]);
+    await p.click('[data-cmd=underline]');
+    await p.click(strike);
+    assert.deepEqual(await p.evaluate(() => note.bodyMarks), []);
+    // 완료해서 줄이 그어진 할 일도 서식은 따로 기억한다
+    await p.locator('.todo .rich').first().click();
+    assert.equal(await p.getAttribute(strike, 'aria-pressed'), 'false');
+    await p.keyboard.press('Control+A');
+    await p.click(strike);
+    assert.deepEqual(await p.evaluate(() => note.todos[0].marks), [[0, 2, 8]]);
+    await p.evaluate(() => renderTodos());
+    assert.equal(await p.locator('.todo s').textContent(), '신고');
+    await p.locator('.todo .rich').first().click();
+    await p.keyboard.press('Control+A');
+    await p.click(strike);
+    assert.deepEqual(await p.evaluate(() => note.todos[0].marks), []);
+  }));
+
+test('글머리 기호: 전환, 이어 쓰기, 끝내기, 여러 줄', opts, () =>
+  withApp([{ id: 'a', todos: [{ text: '할 일', done: false }] }], async ({ page, app }) => {
+    const p = page('a');
+    const body = () => p.evaluate(() => note.body);
+    const pressed = () => p.getAttribute('#bullet', 'aria-pressed');
+    await p.click('#body');
+    await p.click('#bullet'); // 빈 본문
+    await p.keyboard.type('하나');
+    await p.keyboard.press('Enter');
+    await p.keyboard.type('둘');
+    assert.equal(await body(), '• 하나\n• 둘');
+    assert.equal(await pressed(), 'true');
+    await p.keyboard.press('Enter');
+    await p.keyboard.press('Enter'); // 빈 기호 줄에서 Enter: 끝내기
+    await p.keyboard.type('셋');
+    assert.equal(await body(), '• 하나\n• 둘\n셋');
+    assert.equal(await pressed(), 'false');
+    await p.keyboard.press('Control+Shift+L');
+    await p.keyboard.type('!'); // 커서는 글자 끝에 그대로
+    assert.equal(await body(), '• 하나\n• 둘\n• 셋!');
+    assert.equal(await p.locator('.todo').count(), 1); // 할 일 추가(Ctrl+L)와 구분
+    await p.keyboard.press('Home');
+    await p.keyboard.press('ArrowRight');
+    await p.keyboard.press('ArrowRight');
+    await p.keyboard.press('Backspace');
+    assert.equal(await body(), '• 하나\n• 둘\n셋!');
+    // 붙여넣은 여러 줄(중간에 빈 줄, 굵은 글자 포함)
+    await p.keyboard.press('Control+A');
+    await app.evaluate(({ clipboard }) => clipboard.writeText('가\r\n\r\n나\r\n• 다'));
+    await p.keyboard.press('Control+V');
+    await p.keyboard.press('Shift+Home');
+    await p.keyboard.press('Control+B');
+    await p.keyboard.press('Control+A');
+    await p.click('#bullet');
+    assert.equal(await body(), '• 가\n\n• 나\n• 다');
+    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
+    await p.click('#bullet');
+    assert.equal(await body(), '가\n\n나\n다');
+    await p.click('#bullet');
+    assert.equal(await body(), '• 가\n\n• 나\n• 다');
+    // 할 일에서는 본문을 건드리지 않고 안내만 한다
+    await p.locator('.todo .rich').click();
+    await p.click('#bullet');
+    assert.ok(await p.locator('#toast').isVisible());
+    assert.equal(await body(), '• 가\n\n• 나\n• 다');
   }));
 
 test('윈도우 종료를 취소한 뒤 닫은 메모는 닫힌 것으로 기억한다', opts, () =>

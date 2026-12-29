@@ -18,8 +18,8 @@ main > * { flex: none; }
 .todo.done .rich { text-decoration: line-through; color: var(--faint); }
 .todo button { visibility: hidden; width: 20px; height: 20px; font-size: 11px; flex: none; }
 .todo:hover button, .todo:focus-within button { visibility: visible; }
-#tools { display: flex; align-items: center; gap: 2px; padding: 3px 8px 0; }
-#tools button { font-size: 12.5px; color: var(--sub); padding: 3px 6px; }
+#tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 3px 8px 0; }
+#tools button { flex: none; white-space: nowrap; font-size: 12.5px; color: var(--sub); padding: 3px 6px; }
 #tools .fmt { width: 27px; height: 25px; padding: 0; font-size: 14px; }
 #tools .fmt[aria-pressed=true] { background: var(--text); color: var(--invert); }
 .rich { outline: none; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
@@ -31,6 +31,7 @@ footer button { font-size: 12px; padding: 4px 9px; }
 #done { border: 1px solid rgb(var(--k) / 25%); font-weight: 700; }
 #done.ready { background: #2f7d4f; border-color: #2f7d4f; color: #fff; }
 body.finished #title, body.finished #body { text-decoration: line-through; color: var(--faint); }
+body.no-strike .rich { text-decoration: none !important; }
 #menu, #duePop { position: absolute; z-index: 5; background: var(--pop); border: 1px solid rgb(var(--k) / 15%); border-radius: 8px; box-shadow: 0 4px 16px #0003; padding: 8px; font-size: 13px; }
 #menu { top: 34px; right: 6px; width: 206px; }
 #duePop { left: 8px; bottom: 40px; display: grid; gap: 7px; }
