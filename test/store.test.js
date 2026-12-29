@@ -138,3 +138,42 @@ test('서식 구간은 저장되고, 잘못된 구간은 버린다', () => {
   assert.deepEqual(n.todos, [{ text: '가', done: false, marks: [[0, 1, 4]] }, { text: '나', done: true }]);
   s.flush();
 });
+
+test('투명도는 40~100% 정수만 저장하고, 예전 메모는 100%로 읽는다', () => {
+  const d = dir();
+  fs.writeFileSync(path.join(d, 'notes.json'), JSON.stringify({ notes: [{ id: 'old', title: '예전' }] }));
+  const s = new Store(d);
+  assert.equal(s.get('old').opacity, 100);
+  for (const bad of [0, 39, 101, 55.5, '60', null]) s.update('old', { opacity: bad });
+  assert.equal(s.get('old').opacity, 100);
+  s.update('old', { opacity: 60 });
+  s.flush();
+  assert.equal(new Store(d).get('old').opacity, 60);
+});
+
+test('색·고정·투명도만 바꾸면 수정 시각은 그대로다', () => {
+  const s = new Store(dir());
+  const n = s.create({ updatedAt: 1000 });
+  s.update(n.id, { color: 'blue', pinned: true, opacity: 70 });
+  assert.equal(n.updatedAt, 1000);
+  s.update(n.id, { title: '수정' });
+  assert.ok(n.updatedAt > 1000);
+});
+
+test('잘못된 설정은 버리고 기본값을 쓴다', () => {
+  const d = dir();
+  fs.writeFileSync(path.join(d, 'notes.json'), JSON.stringify({ notes: [], settings: { fontSize: 'big', font: 'none', lastColor: 'pink' } }));
+  const s = new Store(d);
+  assert.deepEqual(s.settings, { fontSize: 14, font: 'malgun', lastColor: 'pink' });
+  s.setSettings({ font: 'gaegu', fontSize: 25 });
+  s.flush();
+  assert.deepEqual(new Store(d).settings, { fontSize: 14, font: 'gaegu', lastColor: 'pink' });
+});
+
+test('손상된 파일을 보관하면 어디에 두었는지 알려 준다', () => {
+  const d = dir();
+  fs.writeFileSync(path.join(d, 'notes.json'), '{깨짐');
+  const [kept] = new Store(d).damaged;
+  assert.equal(fs.readFileSync(kept, 'utf8'), '{깨짐');
+  assert.deepEqual(new Store(dir()).damaged, []);
+});

@@ -1,0 +1,14 @@
+/* 메모 글씨체. 모두 SIL Open Font License이며 라이선스 전문은 fonts 폴더에 있다 */
+@font-face { font-family: "Memo Pretendard"; src: url(fonts/Pretendard.woff2) format("woff2"); font-weight: 45 920; }
+@font-face { font-family: "Memo Gowun Dodum"; src: url(fonts/GowunDodum.woff2) format("woff2"); }
+@font-face { font-family: "Memo Gowun Batang"; src: url(fonts/GowunBatang.woff2) format("woff2"); font-weight: 400; }
+@font-face { font-family: "Memo Gowun Batang"; src: url(fonts/GowunBatang-Bold.woff2) format("woff2"); font-weight: 700; }
+@font-face { font-family: "Memo Gaegu"; src: url(fonts/Gaegu.woff2) format("woff2"); font-weight: 400; }
+@font-face { font-family: "Memo Gaegu"; src: url(fonts/Gaegu-Bold.woff2) format("woff2"); font-weight: 700; }
+[data-font] { --system: "Malgun Gothic", "맑은 고딕", "NanumGothic", sans-serif; }
+[data-font=malgun] { --font: var(--system); }
+[data-font=pretendard] { --font: "Memo Pretendard", var(--system); }
+[data-font=gowun-dodum] { --font: "Memo Gowun Dodum", var(--system); }
+[data-font=gowun-batang] { --font: "Memo Gowun Batang", var(--system); }
+[data-font=gaegu] { --font: "Memo Gaegu", var(--system); }
+#title, .rich, #fonts button, #fontBtn { font-family: var(--font); }

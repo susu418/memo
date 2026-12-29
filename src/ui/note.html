@@ -2,9 +2,10 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src memo-image:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src memo-image:; font-src 'self'">
 <title>메모</title>
 <link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="note.css">
 </head>
 <body>
@@ -12,11 +13,14 @@
   <button id="new" title="새 메모 (Ctrl+N)">＋</button>
   <div class="drag"></div>
   <button id="pin" title="항상 위에 표시" aria-pressed="false">고정</button>
-  <button id="menuBtn" title="색상·글자 크기·삭제" aria-label="메뉴">⋯</button>
+  <button id="menuBtn" title="색상·투명도·글씨체·삭제" aria-label="메뉴">⋯</button>
   <button id="close" title="닫기 (Ctrl+W) · 목록에 남아 있습니다" aria-label="닫기">✕</button>
 </header>
 <div id="menu" hidden>
   <div id="colors"></div>
+  <div class="row"><label for="opacity">불투명도</label><input id="opacity" type="range" min="40" max="100" step="5"><output id="opacityText" for="opacity"></output></div>
+  <div class="row"><span>글씨체</span><button id="fontBtn" aria-expanded="false" aria-controls="fonts"></button></div>
+  <div id="fonts" hidden></div>
   <div class="row"><span>글자 크기</span><button id="smaller" aria-label="글자 작게">가−</button><button id="bigger" aria-label="글자 크게">가＋</button></div>
   <button class="item" id="listBtn">메모 목록</button>
   <button class="item danger" id="trash">메모 삭제</button>

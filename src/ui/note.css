@@ -33,7 +33,7 @@ footer button { font-size: 12px; padding: 4px 9px; }
 body.finished #title, body.finished #body { text-decoration: line-through; color: var(--faint); }
 body.no-strike .rich { text-decoration: none !important; }
 #menu, #duePop { position: absolute; z-index: 5; background: var(--pop); border: 1px solid rgb(var(--k) / 15%); border-radius: 8px; box-shadow: 0 4px 16px #0003; padding: 8px; font-size: 13px; }
-#menu { top: 34px; right: 6px; width: 206px; }
+#menu { top: 34px; right: 6px; width: 206px; max-height: calc(100% - 42px); overflow-y: auto; }
 #duePop { left: 8px; bottom: 40px; display: grid; gap: 7px; }
 #dueInput { border: 1px solid rgb(var(--k) / 25%); border-radius: 5px; padding: 5px; }
 #colors { display: flex; justify-content: space-between; margin-bottom: 6px; }
@@ -42,6 +42,13 @@ body.no-strike .rich { text-decoration: none !important; }
 .swatch[aria-pressed=true] { box-shadow: 0 0 0 2px var(--pop), 0 0 0 4px var(--text); }
 .row { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .row span { flex: 1; padding-left: 7px; }
+.row label { padding-left: 7px; white-space: nowrap; }
+#opacity { flex: 1; min-width: 0; margin: 9px 0; accent-color: var(--fill); }
+#opacityText { width: 38px; text-align: right; font-size: 12px; }
+#fontBtn::after { content: " ▾"; font-family: sans-serif; }
+#fonts { margin: 2px 0 4px 7px; border-left: 2px solid rgb(var(--k) / 15%); }
+#fonts button { display: block; width: 100%; padding: 5px 9px; text-align: left; font-size: 14px; }
+#fonts button[aria-pressed=true]::after { content: " ✓"; }
 .row button { padding: 5px 9px; }
 .item { display: block; width: 100%; text-align: left; padding: 7px; }
 .danger { color: var(--danger); }
