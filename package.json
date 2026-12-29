@@ -1,14 +1,14 @@
 {
   "name": "memo",
   "productName": "메모",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "description": "할 일 체크와 마감 알림이 되는 윈도우용 스티커 메모",
   "author": "susu418",
   "private": true,
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/store.test.js test/importer.test.js",
+    "test": "node --test test/store.test.js test/importer.test.js test/updates.test.js",
     "test:e2e": "node test/e2e.js && node --test test/regressions.e2e.js",
     "dist": "electron-builder --win --x64 --publish never"
   },

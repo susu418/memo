@@ -21,7 +21,7 @@ async function withApp(notes, fn, env = {}) {
   fs.writeFileSync(file, JSON.stringify({ version: 1, settings: {}, notes: notes.map((n) => ({ title: n.id, open: true, ...n })) }));
   const app = await _electron.launch({
     executablePath: require('electron'),
-    args: [root, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
+    args: ['-r', path.join(__dirname, 'tray-hook.js'), root, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
     env: { ...process.env, MEMO_DATA_DIR: data, ...env },
   });
   const page = (id) => app.windows().find((w) => w.url().endsWith(`id=${id}`));
@@ -277,3 +277,96 @@ test('위메모를 목록 창에서 가져오고, 취소하면 아무것도 바�
   }, { APPDATA: root, LOCALAPPDATA: root });
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('투명도: 막대로 조절하면 바로 보이고, 쓰는 동안은 선명하며, 메모마다 저장된다', opts, () =>
+  withApp([{ id: 'a' }, { id: 'b' }], async ({ app, page, saved }) => {
+    // 리눅스에는 창 투명도가 없으므로 창에 전달한 값을 확인한다
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('id=a'));
+      global.testWin = win;
+      win.isFocused = () => true;
+      win.setOpacity = (v) => { global.opacity = v; };
+    });
+    const shown = (v) => until(() => app.evaluate((_e, x) => global.opacity === x, v), `투명도 ${v}`, 3000);
+    const a = page('a');
+    await a.click('#menuBtn');
+    await a.fill('#opacity', '60');
+    assert.equal(await a.textContent('#opacityText'), '60%');
+    await shown(0.6);
+    await a.keyboard.press('Escape');
+    await shown(1);
+    await app.evaluate(() => { global.testWin.emit('blur'); });
+    await shown(0.6);
+    await app.evaluate(() => { global.testWin.emit('focus'); });
+    await shown(1);
+    await until(() => saved().find((n) => n.id === 'a').opacity === 60, '저장');
+    assert.equal(saved().find((n) => n.id === 'b').opacity, 100);
+  }));
+
+test('글씨체: 고르면 모든 메모의 글에 적용되고 글꼴 파일이 실제로 열린다', opts, () =>
+  withApp([{ id: 'a', body: '가나다', bodyMarks: [[0, 1, 1]] }, { id: 'b', body: '라마바' }], async ({ app, page, data }) => {
+    const [a, b] = [page('a'), page('b')];
+    await app.evaluate(({ BrowserWindow }) => { for (const w of BrowserWindow.getAllWindows()) w.setSize(300, 340); });
+    const family = (p, sel) => p.evaluate((q) => getComputedStyle(document.querySelector(q)).fontFamily, sel);
+    const system = await family(a, '#add');
+    for (const [font, name] of [['pretendard', 'Memo Pretendard'], ['gowun-dodum', 'Memo Gowun Dodum'], ['gowun-batang', 'Memo Gowun Batang'], ['gaegu', 'Memo Gaegu']]) {
+      await a.click('#menuBtn');
+      await a.click('#fontBtn');
+      await a.click(`#fonts [data-font=${font}]`);
+      for (const p of [a, b]) {
+        await until(async () => (await family(p, '#body')).includes(name), `${name} 적용`);
+        assert.ok((await family(p, '#title')).includes(name));
+        assert.equal(await family(p, '#add'), system, '버튼은 그대로');
+      }
+      await until(() => a.evaluate((n) => [...document.fonts].some((f) => f.family.includes(n) && f.status === 'loaded'), name), `${name} 파일`);
+      assert.equal(await a.evaluate(() => [...document.fonts].some((f) => f.status === 'error')), false);
+      if (process.env.SHOTS) { await a.click('#fontBtn'); await a.screenshot({ path: path.join(process.env.SHOTS, `font-${font}.png`) }); }
+      await a.keyboard.press('Escape');
+    }
+    await until(() => JSON.parse(fs.readFileSync(path.join(data, 'notes.json'), 'utf8')).settings.font === 'gaegu', '설정 저장');
+  }));
+
+test('업데이트 확인: 최신, 새 버전(예·아니오), 실패를 각각 안내한다', opts, () =>
+  withApp([{ id: 'a' }], async ({ app }) => {
+    const check = (reply, response = 0) => app.evaluate(async ({ app: a, net, dialog, shell, Menu }, { reply: r, response: answer }) => {
+      a.getVersion = () => '1.8.0';
+      const seen = { opened: [] };
+      net.fetch = async () => { if (!r) throw new Error('오프라인'); return { ok: true, status: 200, json: async () => ({ tag_name: r }) }; };
+      dialog.showMessageBox = async (o) => { Object.assign(seen, o); return { response: answer }; };
+      shell.openExternal = async (url) => { seen.opened.push(url); };
+      let template;
+      const build = Menu.buildFromTemplate;
+      Menu.buildFromTemplate = (t) => { template = t; return build(t); };
+      global.testTray.popUpContextMenu = () => {};
+      global.testTray.emit('right-click');
+      Menu.buildFromTemplate = build;
+      await template.find((i) => i.label === '업데이트 확인').click();
+      return seen;
+    }, { reply, response });
+    const same = await check('v1.8.0');
+    assert.match(same.message, /최신 버전입니다/);
+    assert.deepEqual(same.opened, []);
+    const yes = await check('v1.9.0', 0);
+    assert.match(yes.message, /1\.9\.0[\s\S]*업데이트를 진행하시겠습니까/);
+    assert.deepEqual(yes.buttons, ['예', '아니오']);
+    assert.deepEqual(yes.opened, ['https://github.com/susu418/memo/releases/latest']);
+    assert.deepEqual((await check('v1.9.0', 1)).opened, []);
+    const failed = await check(null);
+    assert.match(failed.message, /확인하지 못했습니다/);
+    assert.deepEqual(failed.opened, []);
+  }));
+
+test('저장 실패는 회복된 뒤 다시 실패하면 또 알린다', opts, () =>
+  withApp([{ id: 'a' }], async ({ app, page, data, saved }) => {
+    const block = path.join(data, 'notes.json.tmp');
+    await app.evaluate(({ dialog }) => { global.told = 0; dialog.showMessageBox = async () => { global.told++; return { response: 0 }; }; });
+    await wait(600);
+    for (const n of [1, 2]) {
+      fs.mkdirSync(block);
+      await page('a').fill('#title', `수정 ${n}`);
+      await until(() => app.evaluate((_e, v) => global.told === v, n), `${n}번째 안내`);
+      fs.rmdirSync(block);
+      await page('a').fill('#title', `회복 ${n}`);
+      await until(() => saved()[0].title === `회복 ${n}`, '회복');
+    }
+  }));

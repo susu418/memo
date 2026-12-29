@@ -1,8 +1,9 @@
 'use strict';
-const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, dialog, globalShortcut, nativeTheme, protocol, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, dialog, globalShortcut, nativeTheme, net, protocol, shell } = require('electron');
 const path = require('node:path');
 const { Store } = require('./store');
 const { findSources, readSource } = require('./importer');
+const { isNewer, latestVersion, RELEASE_PAGE } = require('./updates');
 const { layoutKey, findPlace, withPlace, same } = require('./placement');
 
 const ICON = path.join(__dirname, 'icon.png');
@@ -20,6 +21,9 @@ let tray;
 let listWin;
 let quitting = false;
 let saveErrorShown = false;
+let retryTimer = null;
+let listTimer = null;
+let checkingUpdate = false;
 const noteWins = new Map(); // 메모 id → 창
 const placers = new Map(); // 메모 id → { place, commit, cancel }
 const notifications = new Set(); // 표시 중 GC 방지
@@ -38,8 +42,19 @@ function secure(win) {
   win.on('session-end', () => { quitting = true; commitPlaces(); store.flush(); });
 }
 
+// 글자를 칠 때마다 목록을 다시 그리지 않도록 짧게 모아서 알린다
 function refreshList() {
-  if (listWin && !listWin.isDestroyed()) listWin.webContents.send('list:changed');
+  listTimer ??= setTimeout(() => {
+    listTimer = null;
+    if (listWin && !listWin.isDestroyed()) listWin.webContents.send('list:changed');
+  }, 100);
+}
+
+// 메모를 쓰는 동안은 선명하게, 다른 창으로 가면 정해 둔 투명도로 보인다
+function applyOpacity(id, sharp) {
+  const win = noteWins.get(id);
+  const opacity = sharp ? 1 : (store.get(id)?.opacity ?? 100) / 100;
+  if (win && !win.isDestroyed()) win.setOpacity(opacity);
 }
 
 // 창 위치를 현재 모니터 구성에 맞춰 놓고, 사용자가 옮기면 그 구성의 위치로 기억한다
@@ -120,12 +135,14 @@ function openNote(id, { focus = true } = {}) {
     ...(findPlace(note, screen.getAllDisplays()) || defaultBounds()),
     minWidth: 230, minHeight: 180,
     frame: false, show: false, skipTaskbar: true, maximizable: false, fullscreenable: false,
-    alwaysOnTop: note.pinned, icon: ICON, backgroundColor: backgroundColor(), title: note.title || '메모', webPreferences,
+    alwaysOnTop: note.pinned, opacity: focus ? 1 : note.opacity / 100, icon: ICON, backgroundColor: backgroundColor(), title: note.title || '메모', webPreferences,
   });
   noteWins.set(id, win);
   secure(win);
   store.setMeta(id, { open: true });
   trackPlace(id, win);
+  win.on('focus', () => applyOpacity(id, true));
+  win.on('blur', () => applyOpacity(id, false));
   win.loadFile(path.join(__dirname, 'ui/note.html'), { query: { id } });
   win.once('ready-to-show', () => (focus ? win.show() : win.showInactive()));
   win.on('closed', () => {
@@ -227,6 +244,34 @@ function setAutoStart(on) {
   if (app.isPackaged) app.setLoginItemSettings({ ...loginOptions(), openAtLogin: on });
 }
 
+// 트레이 메뉴에서 누를 때만 확인한다. 설치 파일은 릴리즈 페이지에서 직접 내려받는다
+async function checkUpdate() {
+  if (checkingUpdate) return;
+  checkingUpdate = true;
+  const ask = (options) => dialog.showMessageBox({ type: 'info', title: '업데이트 확인', buttons: ['확인'], noLink: true, ...options });
+  const current = app.getVersion();
+  try {
+    let latest;
+    try {
+      latest = await latestVersion((...args) => net.fetch(...args));
+    } catch (e) {
+      await ask({ type: 'error', message: '업데이트를 확인하지 못했습니다.', detail: `인터넷 연결을 확인하고 다시 시도해 주세요.\n\n${e.message}` });
+      return;
+    }
+    if (!isNewer(latest, current)) {
+      await ask({ message: '최신 버전입니다.', detail: `현재 버전: ${current}` });
+      return;
+    }
+    const { response } = await ask({
+      type: 'question', buttons: ['예', '아니오'], defaultId: 0, cancelId: 1,
+      message: `새 버전(${latest})이 있습니다.\n업데이트를 진행하시겠습니까?`, detail: `현재 버전: ${current}\n‘예’를 누르면 내려받는 페이지가 열립니다.`,
+    });
+    if (response === 0) await shell.openExternal(RELEASE_PAGE);
+  } finally {
+    checkingUpdate = false;
+  }
+}
+
 function buildTray() {
   tray = new Tray(ICON);
   tray.setToolTip('메모');
@@ -237,6 +282,7 @@ function buildTray() {
     { type: 'separator' },
     { label: '윈도우 시작 시 자동 실행', type: 'checkbox', checked: autoStartOn(), enabled: app.isPackaged, click: (i) => setAutoStart(i.checked) },
     { label: '저장 폴더 열기', click: () => shell.openPath(app.getPath('userData')) },
+    { label: '업데이트 확인', click: checkUpdate },
     { type: 'separator' },
     { label: '종료', click: () => app.quit() },
   ]));
@@ -283,10 +329,12 @@ function registerIpc() {
     const win = noteWins.get(id);
     if (n && win) {
       if ('pinned' in patch) win.setAlwaysOnTop(n.pinned);
+      if ('opacity' in patch) applyOpacity(id, false); // 조절하는 동안은 창이 활성이어도 결과를 보여 준다
       if ('title' in patch) win.setTitle(n.title || '메모');
     }
     refreshList();
   });
+  ipcMain.on('note:sharp', (_e, id) => { if (noteWins.get(id)?.isFocused()) applyOpacity(id, true); });
   ipcMain.handle('image:add', (_e, id, bytes) => {
     try {
       const name = store.addImage(id, Buffer.from(bytes));
@@ -339,9 +387,8 @@ function registerIpc() {
   ipcMain.on('list:show', showList);
   ipcMain.handle('notes:import', importNotes);
   ipcMain.handle('list:get', () => ({ notes: store.notes, settings: store.settings }));
-  ipcMain.on('settings:font', (_e, size) => {
-    if (!Number.isFinite(size)) return;
-    store.settings.fontSize = Math.min(24, Math.max(11, Math.round(size)));
+  ipcMain.on('settings:update', (_e, patch) => {
+    store.setSettings(patch);
     store.save();
     for (const w of noteWins.values()) w.webContents.send('settings:changed', store.settings);
   });
@@ -367,11 +414,13 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
     store.onError = (e) => {
-      setTimeout(() => store.save(), 5000); // 일시적인 잠금일 수 있으므로 다시 시도
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => store.save(), 5000); // 일시적인 잠금일 수 있으므로 다시 시도
       if (saveErrorShown || quitting) return;
       saveErrorShown = true;
       dialog.showMessageBox({ type: 'error', message: '메모를 저장하지 못했습니다. 계속 다시 시도합니다.', detail: e.message });
     };
+    store.onSaved = () => { saveErrorShown = false; }; // 회복된 뒤 다시 실패하면 또 알린다
     Menu.setApplicationMenu(null);
     store.purgeOld();
     protocol.handle('memo-image', (req) => {
@@ -386,6 +435,13 @@ if (!app.requestSingleInstanceLock()) {
     showAllNotes();
     if (!store.notes.length) newNote();
     if (!process.argv.includes('--hidden')) showList();
+    if (store.damaged.length) {
+      dialog.showMessageBox({
+        type: 'warning', title: '메모', buttons: ['확인'], noLink: true,
+        message: store.notes.length ? '저장 파일이 손상되어 백업에서 메모를 되살렸습니다.' : '저장 파일이 손상되어 메모를 불러오지 못했습니다.',
+        detail: `${store.notes.length ? '마지막에 고친 내용 일부가 빠졌을 수 있습니다.\n' : ''}손상된 파일은 지우지 않고 보관했습니다.\n\n${store.damaged.join('\n')}`,
+      });
+    }
     checkReminders();
     setInterval(checkReminders, 15000);
     setInterval(() => store.purgeOld(), 6 * 3600000);

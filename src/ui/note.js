@@ -2,6 +2,7 @@
 const $ = (id) => document.getElementById(id);
 const id = new URLSearchParams(location.search).get('id');
 const COLORS = { yellow: '형광 노랑', green: '초록', pink: '분홍', purple: '보라', blue: '파랑', gray: '회색', white: '무채색' };
+const FONTS = { malgun: '맑은 고딕', pretendard: '프리텐다드', 'gowun-dodum': '고운돋움', 'gowun-batang': '고운바탕', gaegu: '개구' };
 let note;
 let settings;
 
@@ -195,8 +196,30 @@ function render() {
   $('dueBtn').className = info ? `due ${note.doneAt ? '' : info.state}` : '';
 }
 
-function applyFont() { document.documentElement.style.setProperty('--fs', `${settings.fontSize}px`); }
-function hidePopups() { $('menu').hidden = true; $('duePop').hidden = true; }
+function applyFont() {
+  document.documentElement.style.setProperty('--fs', `${settings.fontSize}px`);
+  document.documentElement.dataset.font = settings.font;
+  $('fontBtn').textContent = FONTS[settings.font];
+  for (const b of $('fonts').children) b.setAttribute('aria-pressed', b.dataset.font === settings.font);
+}
+
+function showFonts(show) {
+  $('fonts').hidden = !show;
+  $('fontBtn').setAttribute('aria-expanded', show);
+}
+
+let previewing = false; // 투명도를 조절해 창이 활성인데도 투명하게 보이는 중
+function hidePopups() {
+  $('menu').hidden = true;
+  $('duePop').hidden = true;
+  showFonts(false);
+  if (previewing) { previewing = false; memo.sharpen(id); }
+}
+
+function showOpacity() {
+  $('opacity').value = note.opacity;
+  $('opacityText').textContent = `${note.opacity}%`;
+}
 
 function toggleDone() {
   const done = !note.doneAt;
@@ -225,6 +248,11 @@ async function init() {
     b.setAttribute('aria-label', name);
     $('colors').append(b);
   }
+  for (const [f, name] of Object.entries(FONTS)) {
+    const b = el('button', { textContent: name, onclick: () => { showFonts(false); memo.setSettings({ font: f }); } });
+    b.dataset.font = f;
+    $('fonts').append(b);
+  }
   $('title').value = note.title;
   richInput({
     value: { text: note.body, marks: note.bodyMarks },
@@ -233,6 +261,7 @@ async function init() {
     onChange: (v) => save({ body: v.text, bodyMarks: v.marks }),
   }, $('body'));
   applyFont();
+  showOpacity();
   render();
   renderTodos();
   renderProgress();
@@ -246,8 +275,10 @@ async function init() {
   $('close').onclick = () => memo.close(id);
   $('pin').onclick = () => { save({ pinned: !note.pinned }); render(); };
   $('menuBtn').onclick = () => { const show = $('menu').hidden; hidePopups(); $('menu').hidden = !show; };
-  $('smaller').onclick = () => memo.setFont(settings.fontSize - 1);
-  $('bigger').onclick = () => memo.setFont(settings.fontSize + 1);
+  $('opacity').oninput = (e) => { previewing = true; save({ opacity: Number(e.target.value) }); showOpacity(); };
+  $('fontBtn').onclick = () => showFonts($('fonts').hidden);
+  $('smaller').onclick = () => memo.setSettings({ fontSize: settings.fontSize - 1 });
+  $('bigger').onclick = () => memo.setSettings({ fontSize: settings.fontSize + 1 });
   $('listBtn').onclick = () => { hidePopups(); memo.showList(); };
   $('trash').onclick = () => memo.trash(id);
   $('done').onclick = toggleDone;

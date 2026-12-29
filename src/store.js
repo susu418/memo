@@ -9,7 +9,13 @@ const { Images, isImageName } = require('./images');
 const COLORS = ['yellow', 'green', 'pink', 'purple', 'blue', 'gray', 'white'];
 const TRASH_DAYS = 30;
 const DAY = 86400000;
-const DEFAULT_SETTINGS = { fontSize: 14, lastColor: 'white' };
+const FONTS = ['malgun', 'pretendard', 'gowun-dodum', 'gowun-batang', 'gaegu'];
+const DEFAULT_SETTINGS = { fontSize: 14, font: 'malgun', lastColor: 'white' };
+const SETTINGS = {
+  fontSize: (v) => Number.isInteger(v) && v >= 11 && v <= 24,
+  font: (v) => FONTS.includes(v),
+  lastColor: (v) => COLORS.includes(v),
+};
 
 const isTime = (v) => v === null || (typeof v === 'number' && Number.isFinite(v));
 
@@ -37,14 +43,16 @@ const EDITABLE = {
   bodyMarks: Array.isArray,
   color: (v) => COLORS.includes(v),
   pinned: (v) => typeof v === 'boolean',
+  opacity: (v) => Number.isInteger(v) && v >= 40 && v <= 100, // 불투명도(%)
   due: isTime,
   todos: Array.isArray,
 };
+const LOOKS = ['color', 'pinned', 'opacity']; // 내용이 아니라 모양이므로 수정 시각을 바꾸지 않는다
 
 function normalize(raw) {
   const n = {
     id: typeof raw.id === 'string' ? raw.id : randomUUID(),
-    title: '', body: '', bodyMarks: [], todos: [], color: 'yellow', pinned: false,
+    title: '', body: '', bodyMarks: [], todos: [], color: 'yellow', pinned: false, opacity: 100,
     due: null, notified: raw.notified === true,
     doneAt: isTime(raw.doneAt) ? raw.doneAt : null,
     deletedAt: isTime(raw.deletedAt) ? raw.deletedAt : null,
@@ -72,6 +80,8 @@ class Store {
     this.settings = { ...DEFAULT_SETTINGS };
     this.timer = null;
     this.onError = null;
+    this.onSaved = null;
+    this.damaged = []; // 이번 실행에서 손상되어 따로 보관한 파일
     this.load();
   }
 
@@ -84,14 +94,21 @@ class Store {
         const data = JSON.parse(text);
         if (!data || !Array.isArray(data.notes)) throw new Error('형식 오류');
         this.notes = data.notes.filter((n) => n && typeof n === 'object').map(normalize);
-        this.settings = { ...DEFAULT_SETTINGS, ...data.settings };
+        this.setSettings(data.settings);
         return;
       } catch (e) {
         if (text === undefined) throw e; // 읽기 자체가 실패하면 빈 데이터로 덮어쓰지 않도록 중단
         // 손상된 파일은 지우지 않고 따로 보관한다
-        fs.renameSync(f, `${f}.damaged-${Date.now()}`);
+        const kept = `${f}.damaged-${Date.now()}`;
+        fs.renameSync(f, kept);
+        this.damaged.push(kept);
       }
     }
+  }
+
+  // 올바른 설정만 받아들인다
+  setSettings(patch) {
+    for (const [k, ok] of Object.entries(SETTINGS)) if (patch && ok(patch[k])) this.settings[k] = patch[k];
   }
 
   save() {
@@ -112,6 +129,7 @@ class Store {
       }
       if (fs.existsSync(this.file)) fs.copyFileSync(this.file, this.backup);
       fs.renameSync(tmp, this.file);
+      if (this.onSaved) this.onSaved();
       return true;
     } catch (e) {
       if (this.onError) this.onError(e);
@@ -164,7 +182,7 @@ class Store {
       n[k] = k === 'todos' ? cleanTodos(patch.todos) : patch[k];
     }
     n.bodyMarks = cleanMarks(n.bodyMarks, n.body.length);
-    n.updatedAt = Date.now();
+    if (Object.keys(patch).some((k) => !LOOKS.includes(k))) n.updatedAt = Date.now();
     this.save();
     return n;
   }
