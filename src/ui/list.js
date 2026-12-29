@@ -52,7 +52,7 @@ function card(n) {
 
 function renderSelected() {
   $('trashSelected').hidden = !selected.size;
-  $('trashSelected').textContent = `선택 삭제 ${selected.size}`;
+  $('selectedCount').textContent = selected.size;
 }
 
 function render() {

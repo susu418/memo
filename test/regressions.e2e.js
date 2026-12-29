@@ -420,7 +420,7 @@ test('목록의 체크 칸으로 여러 메모를 골라 한꺼번에 삭제한�
     await until(() => l.evaluate(() => innerWidth <= 320), '좁은 창');
     if (process.env.SHOTS) await l.screenshot({ path: path.join(process.env.SHOTS, 'select-narrow.png') });
 const fits = () => l.evaluate(() => { // 개수가 세 자리여도 새 메모 버튼의 오른쪽 끝을 넘지 않는다
-      const buttons = [...document.querySelectorAll('.tabRow button')];
+      const buttons = [...document.querySelectorAll('nav button, #selectedCount')];
       const before = buttons.map((b) => b.textContent);
       for (const b of buttons) b.textContent = b.textContent.replace(/\d+$/, '888');
       const ok = document.querySelector('#trashSelected').getBoundingClientRect().right <= document.querySelector('#new').getBoundingClientRect().right + 1;
@@ -428,10 +428,13 @@ const fits = () => l.evaluate(() => { // 개수가 세 자리여도 새 메모 �
       return ok;
     });
     assert.ok(await fits(), '좁은 창에서 넘침');
-    const width = (w) => app.evaluate(({ BrowserWindow }, v) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('list.html')).setSize(v, 500), w);
-    await width(380);
-    await until(() => l.evaluate(() => innerWidth === 380), '기본 창');
-    assert.ok(await fits(), '기본 창에서 넘침');
+    const width = (w) => app.evaluate(({ BrowserWindow }, v) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('list.html')).setContentSize(v, 500), w); // 윈도우는 창 테두리만큼 안쪽이 좁다
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('list.html')).setMinimumSize(0, 0));
+    for (const w of [300, 364, 380, 421]) {
+      await width(w);
+      await until(() => l.evaluate((v) => innerWidth === v, w), `폭 ${w}`);
+      assert.ok(await fits(), `폭 ${w}에서 넘침`);
+    }
     // 다른 창에서 고쳐 목록이 다시 그려져도 선택은 남는다
     await page('c').fill('#body', '새 내용');
     await until(async () => (await l.textContent('#list')).includes('새 내용'), '목록 갱신');
