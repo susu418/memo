@@ -18,7 +18,10 @@ function renderProgress() {
   $('progress').hidden = !items.length;
   $('count').textContent = `${done}/${items.length}`;
   $('fill').style.width = items.length ? `${(done / items.length) * 100}%` : '0';
-  $('done').classList.toggle('ready', !note.doneAt && items.length > 0 && done === items.length);
+  // 완료 버튼은 할 일을 모두 마쳤거나 이미 완료한 메모에만 보인다. 그 밖에는 ⋯ 메뉴에서 완료한다
+  const ready = items.length > 0 && done === items.length;
+  $('done').hidden = !note.doneAt && !ready;
+  $('done').classList.toggle('ready', !note.doneAt && ready);
 }
 
 function renderTodos(focusAt = -1, caret = null) {
@@ -190,6 +193,7 @@ function render() {
   $('pin').setAttribute('aria-pressed', note.pinned);
   $('done').textContent = note.doneAt ? '↩ 다시 진행' : '✓ 완료';
   $('done').title = note.doneAt ? '진행 중으로 되돌리기' : '메모 전체를 완료 처리 (Ctrl+Enter)';
+  $('doneItem').textContent = note.doneAt ? '다시 진행' : '메모 완료';
   for (const b of $('colors').children) b.setAttribute('aria-pressed', b.dataset.color === note.color);
   const info = note.due ? dueInfo(note.due) : null;
   $('dueBtn').textContent = info ? `⏰ ${info.text}` : '⏰ 마감';
@@ -280,6 +284,7 @@ async function init() {
   $('smaller').onclick = () => memo.setSettings({ fontSize: settings.fontSize - 1 });
   $('bigger').onclick = () => memo.setSettings({ fontSize: settings.fontSize + 1 });
   $('listBtn').onclick = () => { hidePopups(); memo.showList(); };
+  $('doneItem').onclick = () => { hidePopups(); toggleDone(); };
   $('trash').onclick = () => memo.trash(id);
   $('done').onclick = toggleDone;
   $('dueBtn').onclick = () => { const show = $('duePop').hidden; hidePopups(); if (show) openDue(); };

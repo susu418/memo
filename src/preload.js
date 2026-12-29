@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('memo', {
   close: (id) => ipcRenderer.send('note:close', id),
   done: (id, done) => ipcRenderer.send('note:done', id, done),
   trash: (id) => ipcRenderer.send('note:trash', id),
+  trashMany: (ids) => ipcRenderer.invoke('notes:trash', ids),
   restore: (id) => ipcRenderer.send('note:restore', id),
   remove: (id) => ipcRenderer.invoke('trash:remove', id),
   showList: () => ipcRenderer.send('list:show'),

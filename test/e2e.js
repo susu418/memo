@@ -128,7 +128,7 @@ const giveUp = setTimeout(() => { console.error('전체 시간 초과'); process
   await until(() => saved().some((n) => n.title.includes('회의') && n.notified), '마감 알림', 20000);
 
   // 메모 전체 완료 → 창이 닫히고 완료 탭으로 이동
-  await clickAndClose(second, '#done');
+  await clickAndClose(second, '#doneItem');
   await until(() => notesOf(app).length === 1, '완료 후 창 닫힘');
   await list.click('[data-tab=done]');
   await until(async () => (await list.textContent('#list')).includes('회의'), '완료 탭');
