@@ -50,10 +50,7 @@ function card(n) {
   return box;
 }
 
-function renderSelected() {
-  $('trashSelected').hidden = !selected.size;
-  $('trashSelected').textContent = `선택 삭제 ${selected.size}`;
-}
+const renderSelected = () => { $('trashSelected').hidden = !selected.size; };
 
 function render() {
   const q = $('search').value.trim().toLowerCase();

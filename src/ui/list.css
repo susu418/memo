@@ -27,8 +27,9 @@ button.main:hover { background: none; }
 .blank { text-align: center; color: var(--faint); margin-top: 56px; line-height: 1.7; }
 .thumb { display: block; max-width: 100%; max-height: 72px; margin-top: 6px; border-radius: 4px; }
 /* 메모가 많아 개수가 길어져도 탭과 선택 삭제가 한 줄에 들어가도록 */
-@media (max-width: 420px) { nav button { padding: 8px 7px; } }
+@media (max-width: 420px) { nav button { padding: 8px 6px; } }
 @media (max-width: 379px) {
   nav button { padding: 8px 4px; font-size: 13px; }
   #trashSelected { padding: 4px 5px; font-size: 12px; }
 }
+@media (max-width: 330px) { nav button { font-size: 12px; } }
