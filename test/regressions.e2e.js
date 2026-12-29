@@ -402,12 +402,13 @@ test('목록의 체크 칸으로 여러 메모를 골라 한꺼번에 삭제한�
     const l = list();
     const check = (name) => l.click(`.card:has-text("${name}") .check`);
     const button = l.locator('#trashSelected');
+    const picked = () => l.locator('.card .check:checked').count();
     const gone = () => saved().filter((n) => n.deletedAt).map((n) => n.id).sort();
     assert.equal(await button.isVisible(), false);
     const top = await l.locator('#list').evaluate((e) => e.getBoundingClientRect().top);
     await check('a');
     await check('b');
-    assert.equal(await button.textContent(), '선택 삭제 2');
+    assert.deepEqual([await button.textContent(), await picked()], ['선택 삭제', 2]);
     assert.equal(await l.locator('#list').evaluate((e) => e.getBoundingClientRect().top), top, '목록이 밀리지 않는다');
     const [below, right] = await l.evaluate(() => {
       const [n, t] = ['#new', '#trashSelected'].map((q) => document.querySelector(q).getBoundingClientRect());
@@ -420,7 +421,7 @@ test('목록의 체크 칸으로 여러 메모를 골라 한꺼번에 삭제한�
     await until(() => l.evaluate(() => innerWidth <= 320), '좁은 창');
     if (process.env.SHOTS) await l.screenshot({ path: path.join(process.env.SHOTS, 'select-narrow.png') });
 const fits = () => l.evaluate(() => { // 개수가 세 자리여도 새 메모 버튼의 오른쪽 끝을 넘지 않는다
-      const buttons = [...document.querySelectorAll('nav button, #selectedCount')];
+      const buttons = [...document.querySelectorAll('nav button')];
       const before = buttons.map((b) => b.textContent);
       for (const b of buttons) b.textContent = b.textContent.replace(/\d+$/, '888');
       const ok = document.querySelector('#trashSelected').getBoundingClientRect().right <= document.querySelector('#new').getBoundingClientRect().right + 1;
@@ -441,8 +442,9 @@ const fits = () => l.evaluate(() => { // 개수가 세 자리여도 새 메모 �
     assert.equal(await l.locator('.card .check:checked').count(), 2);
     // 검색으로 가려지거나 탭을 옮기면 선택에서 빠진다
     await l.fill('#search', 'a');
-    assert.equal(await button.textContent(), '선택 삭제 1');
+    assert.equal(await picked(), 1);
     await l.fill('#search', '');
+    assert.equal(await picked(), 1, '가려졌던 메모는 선택이 풀린다');
     await l.click('[data-tab=done]');
     assert.equal(await button.isVisible(), false);
     await l.click('[data-tab=active]');
@@ -453,7 +455,7 @@ const fits = () => l.evaluate(() => { // 개수가 세 자리여도 새 메모 �
     await until(() => app.evaluate(() => global.asked === '메모 2개를 삭제할까요?'), '확인 창');
     await wait(500);
     assert.deepEqual(gone(), []);
-    assert.equal(await button.textContent(), '선택 삭제 2');
+    assert.deepEqual([await button.textContent(), await picked()], ['선택 삭제', 2]);
     await answer(0);
     await button.click();
     await until(() => gone().join() === 'a,b', '함께 삭제');

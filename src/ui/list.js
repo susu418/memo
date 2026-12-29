@@ -50,10 +50,7 @@ function card(n) {
   return box;
 }
 
-function renderSelected() {
-  $('trashSelected').hidden = !selected.size;
-  $('selectedCount').textContent = selected.size;
-}
+const renderSelected = () => { $('trashSelected').hidden = !selected.size; };
 
 function render() {
   const q = $('search').value.trim().toLowerCase();

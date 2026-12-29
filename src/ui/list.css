@@ -31,6 +31,5 @@ button.main:hover { background: none; }
 @media (max-width: 379px) {
   nav button { padding: 8px 4px; font-size: 13px; }
   #trashSelected { padding: 4px 5px; font-size: 12px; }
-  .wide { display: none; } /* "선택 삭제 2" → "삭제 2" */
 }
 @media (max-width: 330px) { nav button { font-size: 12px; } }
