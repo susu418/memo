@@ -103,8 +103,8 @@ test('목록에서 완료를 해제하면 열려 있는 메모 창도 바뀐다'
   withApp([{ id: 'a', doneAt: 1000 }], async ({ page, list }) => {
     assert.match(await page('a').textContent('#done'), /다시 진행/);
     await list().click('[data-tab=done]');
-    await list().click('.card .check');
-    await until(async () => /완료/.test(await page('a').textContent('#done')), '메모 창 갱신', 3000);
+    await list().click('.acts button:has-text("복구")');
+    await until(async () => (await page('a').textContent('#doneItem')) === '메모 완료', '메모 창 갱신', 3000);
   }));
 
 test('완료 탭의 복구 버튼은 삭제 왼쪽에 있고 메모를 진행 중으로 되돌린다', opts, () =>
@@ -369,4 +369,93 @@ test('저장 실패는 회복된 뒤 다시 실패하면 또 알린다', opts, (
       await page('a').fill('#title', `회복 ${n}`);
       await until(() => saved()[0].title === `회복 ${n}`, '회복');
     }
+  }));
+
+test('완료 버튼은 할 일을 모두 체크했을 때만 보이고, ⋯ 메뉴에서는 언제나 완료할 수 있다', opts, () =>
+  withApp([{ id: 'a', todos: [{ text: '하나', done: true }, { text: '둘', done: false }] }, { id: 'b', body: '자유 메모' }, { id: 'c', body: '끝난 메모', doneAt: 1 }], async ({ page, saved }) => {
+    const shown = (id) => page(id).locator('#done').isVisible();
+    assert.deepEqual([await shown('a'), await shown('b'), await shown('c')], [false, false, true]);
+    const second = page('a').locator('.todo .check').nth(1);
+    await second.check();
+    assert.equal(await shown('a'), true);
+    if (process.env.SHOTS) await page('a').screenshot({ path: path.join(process.env.SHOTS, 'done-ready.png') });
+    await second.uncheck();
+    assert.equal(await shown('a'), false);
+    await second.check();
+    await page('a').click('#add'); // 빈 할 일은 세지 않고, 내용을 적으면 다시 숨긴다
+    assert.equal(await shown('a'), true);
+    await page('a').keyboard.type('셋');
+    assert.equal(await shown('a'), false);
+    await page('b').click('#menuBtn');
+    assert.deepEqual(await page('b').locator('#menu > .item').allTextContents(), ['메모 목록', '메모 완료', '메모 삭제']);
+    if (process.env.SHOTS) await page('b').screenshot({ path: path.join(process.env.SHOTS, 'done-menu.png') });
+    await page('b').evaluate(() => { setTimeout(() => document.querySelector('#doneItem').click(), 50); });
+    await until(() => !page('b'), '완료하면 창이 닫힘');
+    await until(() => saved().find((n) => n.id === 'b').doneAt, '완료 저장');
+  }));
+
+test('목록의 체크 칸으로 여러 메모를 골라 한꺼번에 삭제한다', opts, () =>
+  withApp([{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd', doneAt: 1 }], async ({ app, page, list, saved }) => {
+    const answer = (v) => app.evaluate(({ dialog }, response) => {
+      dialog.showMessageBox = async (_w, o) => { global.asked = o.message; return { response }; };
+    }, v);
+    const l = list();
+    const check = (name) => l.click(`.card:has-text("${name}") .check`);
+    const button = l.locator('#trashSelected');
+    const gone = () => saved().filter((n) => n.deletedAt).map((n) => n.id).sort();
+    assert.equal(await button.isVisible(), false);
+    const top = await l.locator('#list').evaluate((e) => e.getBoundingClientRect().top);
+    await check('a');
+    await check('b');
+    assert.equal(await button.textContent(), '선택 삭제 2');
+    assert.equal(await l.locator('#list').evaluate((e) => e.getBoundingClientRect().top), top, '목록이 밀리지 않는다');
+    const [below, right] = await l.evaluate(() => {
+      const [n, t] = ['#new', '#trashSelected'].map((q) => document.querySelector(q).getBoundingClientRect());
+      return [t.top >= n.bottom, Math.abs(t.right - n.right) < 2];
+    });
+    assert.ok(below && right, '새 메모 버튼 바로 아래');
+    if (process.env.SHOTS) await l.screenshot({ path: path.join(process.env.SHOTS, 'select-list.png') });
+    // 가장 좁은 창에서도 넘치지 않는다
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('list.html')).setSize(320, 500));
+    await until(() => l.evaluate(() => innerWidth <= 320), '좁은 창');
+    if (process.env.SHOTS) await l.screenshot({ path: path.join(process.env.SHOTS, 'select-narrow.png') });
+const fits = () => l.evaluate(() => { // 개수가 세 자리여도 새 메모 버튼의 오른쪽 끝을 넘지 않는다
+      const buttons = [...document.querySelectorAll('.tabRow button')];
+      const before = buttons.map((b) => b.textContent);
+      for (const b of buttons) b.textContent = b.textContent.replace(/\d+$/, '888');
+      const ok = document.querySelector('#trashSelected').getBoundingClientRect().right <= document.querySelector('#new').getBoundingClientRect().right + 1;
+      buttons.forEach((b, k) => { b.textContent = before[k]; });
+      return ok;
+    });
+    assert.ok(await fits(), '좁은 창에서 넘침');
+    const width = (w) => app.evaluate(({ BrowserWindow }, v) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('list.html')).setSize(v, 500), w);
+    await width(380);
+    await until(() => l.evaluate(() => innerWidth === 380), '기본 창');
+    assert.ok(await fits(), '기본 창에서 넘침');
+    // 다른 창에서 고쳐 목록이 다시 그려져도 선택은 남는다
+    await page('c').fill('#body', '새 내용');
+    await until(async () => (await l.textContent('#list')).includes('새 내용'), '목록 갱신');
+    assert.equal(await l.locator('.card .check:checked').count(), 2);
+    // 검색으로 가려지거나 탭을 옮기면 선택에서 빠진다
+    await l.fill('#search', 'a');
+    assert.equal(await button.textContent(), '선택 삭제 1');
+    await l.fill('#search', '');
+    await l.click('[data-tab=done]');
+    assert.equal(await button.isVisible(), false);
+    await l.click('[data-tab=active]');
+    await check('a');
+    await check('b');
+    await answer(1); // 취소
+    await button.click();
+    await until(() => app.evaluate(() => global.asked === '메모 2개를 삭제할까요?'), '확인 창');
+    await wait(500);
+    assert.deepEqual(gone(), []);
+    assert.equal(await button.textContent(), '선택 삭제 2');
+    await answer(0);
+    await button.click();
+    await until(() => gone().join() === 'a,b', '함께 삭제');
+    await until(async () => !page('a') && !page('b') && !(await button.isVisible()), '창과 버튼이 사라짐');
+    await l.click('[data-tab=trash]');
+    assert.equal(await l.locator('.card').count(), 2);
+    assert.equal(await l.locator('.card .check').count(), 0);
   }));

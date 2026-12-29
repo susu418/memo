@@ -4,6 +4,7 @@ const TABS = { active: '진행 중', done: '완료', trash: '휴지통' };
 const EMPTY = { active: '진행 중인 메모가 없습니다.\n‘새 메모’를 눌러 시작하세요.', done: '완료한 메모가 여기에 모입니다.', trash: '휴지통이 비어 있습니다.' };
 let tab = 'active';
 let notes = [];
+const selected = new Set(); // 한꺼번에 삭제하려고 고른 메모 id
 
 const tabOf = (n) => (n.deletedAt ? 'trash' : n.doneAt ? 'done' : 'active');
 const SORT = {
@@ -36,14 +37,22 @@ function card(n) {
       el('button', { textContent: '복원', onclick: () => memo.restore(n.id) }),
       el('button', { textContent: '영구 삭제', onclick: () => memo.remove(n.id) })));
   } else {
-    const check = el('input', { type: 'checkbox', className: 'check', checked: !!n.doneAt, title: n.doneAt ? '다시 진행' : '완료 처리', onchange: () => memo.done(n.id, check.checked) });
-    check.setAttribute('aria-label', `완료: ${name}`);
+    const check = el('input', { type: 'checkbox', className: 'check', checked: selected.has(n.id), title: '여러 메모를 골라 한꺼번에 삭제', onchange: () => {
+      if (check.checked) selected.add(n.id); else selected.delete(n.id);
+      renderSelected();
+    } });
+    check.setAttribute('aria-label', `선택: ${name}`);
     box.append(check, el('button', { className: 'main', title: '메모 열기', onclick: () => memo.open(n.id) }, ...parts),
       el('div', { className: 'acts' },
         ...(tab === 'done' ? [el('button', { textContent: '복구', title: '진행 중으로 되돌리기', onclick: () => memo.done(n.id, false) })] : []),
         el('button', { textContent: '삭제', onclick: () => memo.trash(n.id) })));
   }
   return box;
+}
+
+function renderSelected() {
+  $('trashSelected').hidden = !selected.size;
+  $('trashSelected').textContent = `선택 삭제 ${selected.size}`;
 }
 
 function render() {
@@ -55,6 +64,9 @@ function render() {
     b.setAttribute('aria-pressed', t === tab);
   }
   const shown = hit.filter((n) => tabOf(n) === tab).sort(SORT[tab]);
+  // 다른 탭이나 검색으로 가려진 메모는 선택에서 빼, 보이지 않는 메모가 지워지지 않게 한다
+  for (const id of selected) if (tab === 'trash' || !shown.some((n) => n.id === id)) selected.delete(id);
+  renderSelected();
   $('trashBar').hidden = tab !== 'trash' || !notes.some((n) => n.deletedAt);
   const top = $('list').scrollTop;
   $('list').replaceChildren(...(shown.length ? shown.map(card)
@@ -71,6 +83,7 @@ $('import').onclick = async () => { // 처리하는 동안 두 번 눌리지 않
   $('import').disabled = true;
   try { await memo.importNotes(); } finally { $('import').disabled = false; }
 };
+$('trashSelected').onclick = () => memo.trashMany([...selected]);
 $('empty').onclick = () => memo.remove(null);
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey && !e.altKey && e.code === 'KeyN') { e.preventDefault(); memo.create(); }

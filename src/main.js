@@ -367,12 +367,20 @@ function registerIpc() {
     else noteWins.get(id)?.webContents.send('note:reopened');
     refreshList();
   });
-  ipcMain.on('note:trash', (_e, id) => {
+  const trash = (id) => {
     const n = store.get(id);
-    if (!n) return;
+    if (!n || n.deletedAt) return;
     if (store.isEmpty(n)) store.remove(id); else store.trash(id);
     closeNote(id);
     refreshList();
+  };
+  ipcMain.on('note:trash', (_e, id) => trash(id));
+  ipcMain.handle('notes:trash', async (e, ids) => {
+    const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(e.sender), {
+      type: 'question', buttons: ['삭제', '취소'], defaultId: 0, cancelId: 1, noLink: true,
+      message: `메모 ${ids.length}개를 삭제할까요?`, detail: '휴지통에서 30일 안에 복원할 수 있습니다.',
+    });
+    if (response === 0) ids.forEach(trash);
   });
   ipcMain.on('note:restore', (_e, id) => { store.restore(id); refreshList(); });
   ipcMain.handle('trash:remove', async (e, id) => {
