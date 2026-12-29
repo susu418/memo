@@ -60,10 +60,11 @@ function styleFlags(style, flags) {
 function parseHtml(html) {
   html = html.replace(/\r\n?/g, '\n').replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, '');
   const structured = /<(br|p|div|li)\b/i.test(html); // 줄을 태그로 나눈 본문에서는 개행 문자가 줄바꿈이 아니다
-  const rich = new Rich();
+  let rich = new Rich(); // 지금 글을 쌓는 곳: 본문 또는 할 일
+  const todos = [];
   const images = [];
   let lostImages = 0;
-  const stack = []; // 열린 태그: { name, flags }
+  const stack = []; // 열린 태그: { name, flags, count(숫자 목록의 다음 번호), body(할 일이 끝나면 돌아갈 곳) }
   let inline = false; // 현재 줄에 내용이 있는지
   let broken = false; // 문단이 끝나 다음 내용은 새 줄에서 시작해야 하는지
   let br = false; // 뒤에 내용이 와야 줄바꿈이 되는 <br>
@@ -95,7 +96,8 @@ function parseHtml(html) {
     const list = name === 'ul' || name === 'ol';
     if (m[1]) {
       const i = stack.findLastIndex((t) => t.name === name);
-      if (i >= 0) stack.length = i;
+      const outer = i < 0 ? null : stack.splice(i).find((t) => t.body)?.body;
+      if (outer) { rich = outer; broken = rich.text !== ''; inline = br = false; continue; }
       if (list) { if (inline) { broken = true; inline = br = false; } }
       else if (BLOCK.test(name)) { broken = true; inline = br = false; }
       continue;
@@ -107,17 +109,31 @@ function parseHtml(html) {
       continue;
     }
     if (name === 'input') {
+      if (stack.some((t) => t.body)) continue; // 할 일의 완료 표시는 항목에서 읽는다
       if (/checkbox/i.test(attr(attrs, 'type'))) text(/(^|\s)checked(\s|=|\/|$)/i.test(attrs) ? '☑ ' : '☐ ');
+      continue;
+    }
+    if (name === 'li' && attr(attrs, 'data-type') === 'taskItem') {
+      stack.push({ name, flags: flagsNow(), body: rich });
+      rich = new Rich();
+      todos.push({ rich, done: attr(attrs, 'data-checked') === 'true' });
+      broken = br = inline = false;
       continue;
     }
     // 목록 자체는 줄을 만들지 않고, 안의 항목이 만든다
     if (list) { if (inline) { broken = true; inline = br = false; } }
     else if (BLOCK.test(name)) open();
-    if (name === 'li') { rich.add(BULLET); }
-    if (!VOID.test(name)) stack.push({ name, flags: styleFlags(attr(attrs, 'style'), flagsNow() | (FLAGS[name] ?? 0)) });
+    if (name === 'li') {
+      const parent = stack.findLast((t) => t.name === 'ul' || t.name === 'ol');
+      rich.add(parent?.name === 'ol' ? `${parent.count++}. ` : BULLET);
+    }
+    if (!VOID.test(name)) stack.push({ name, count: Number(attr(attrs, 'start')) || 1, flags: styleFlags(attr(attrs, 'style'), flagsNow() | (FLAGS[name] ?? 0)) });
   }
   chars(html.slice(at));
-  return { ...rich.done(), images, lostImages };
+  // 할 일은 한 줄이므로 줄바꿈을 공백으로 바꾼다
+  const cleaned = todos.map((t) => ({ ...t.rich.done(), done: t.done })).filter((t) => t.text.trim())
+    .map(({ text: s, marks, done }) => ({ text: s.replace(/\n/g, ' '), done, marks }));
+  return { ...(stack.find((t) => t.body)?.body ?? rich).done(), todos: cleaned, images, lostImages };
 }
 
 // ── 스티키 메모 본문 ── 줄마다 "\id=GUID"로 시작하고, 서식은 \b … \b0 처럼 적는다
@@ -206,12 +222,12 @@ function withCopy(file, read) {
 }
 
 const readWememo = (file) => withCopy(file, (all) => all('SELECT * FROM memo ORDER BY memoId').map((r) => {
-  const { text, marks, images, lostImages } = parseHtml(r.body ?? '');
+  const { text, marks, todos, images, lostImages } = parseHtml(r.body ?? '');
   const created = localTime(r.created) ?? Date.now();
   const due = localTime(r.alarm);
   return {
     source: `wememo:${r.memoId}:${r.created ?? ''}`,
-    title: r.title ?? '', body: text, bodyMarks: marks, color: nearestColor(r.color),
+    title: r.title ?? '', body: text, bodyMarks: marks, todos, color: nearestColor(r.color),
     due, createdAt: created, updatedAt: created,
     images, lostImages, lostAlarm: !!r.alarm && due === null,
   };
