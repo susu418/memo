@@ -164,10 +164,10 @@ test('잘못된 설정은 버리고 기본값을 쓴다', () => {
   const d = dir();
   fs.writeFileSync(path.join(d, 'notes.json'), JSON.stringify({ notes: [], settings: { fontSize: 'big', font: 'none', lastColor: 'pink' } }));
   const s = new Store(d);
-  assert.deepEqual(s.settings, { fontSize: 14, font: 'malgun', lastColor: 'pink' });
+  assert.deepEqual(s.settings, { fontSize: 14, font: 'malgun', lastColor: 'pink', skipUpdate: '' });
   s.setSettings({ font: 'gaegu', fontSize: 25 });
   s.flush();
-  assert.deepEqual(new Store(d).settings, { fontSize: 14, font: 'gaegu', lastColor: 'pink' });
+  assert.deepEqual(new Store(d).settings, { fontSize: 14, font: 'gaegu', lastColor: 'pink', skipUpdate: '' });
 });
 
 test('손상된 파일을 보관하면 어디에 두었는지 알려 준다', () => {

@@ -10,11 +10,12 @@ const COLORS = ['yellow', 'green', 'pink', 'purple', 'blue', 'gray', 'white'];
 const TRASH_DAYS = 30;
 const DAY = 86400000;
 const FONTS = ['malgun', 'pretendard', 'gowun-dodum', 'gowun-batang', 'gaegu'];
-const DEFAULT_SETTINGS = { fontSize: 14, font: 'malgun', lastColor: 'white' };
+const DEFAULT_SETTINGS = { fontSize: 14, font: 'malgun', lastColor: 'white', skipUpdate: '' };
 const SETTINGS = {
   fontSize: (v) => Number.isInteger(v) && v >= 11 && v <= 24,
   font: (v) => FONTS.includes(v),
   lastColor: (v) => COLORS.includes(v),
+  skipUpdate: (v) => typeof v === 'string', // 업데이트하지 않겠다고 한 버전
 };
 
 const isTime = (v) => v === null || (typeof v === 'number' && Number.isFinite(v));
