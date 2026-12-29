@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('memo', {
   restore: (id) => ipcRenderer.send('note:restore', id),
   remove: (id) => ipcRenderer.invoke('trash:remove', id),
   showList: () => ipcRenderer.send('list:show'),
+  importNotes: () => ipcRenderer.invoke('notes:import'),
   list: () => ipcRenderer.invoke('list:get'),
   setFont: (size) => ipcRenderer.send('settings:font', size),
   onListChanged: (fn) => ipcRenderer.on('list:changed', () => fn()),
