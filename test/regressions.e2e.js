@@ -21,7 +21,7 @@ async function withApp(notes, fn, env = {}) {
   fs.writeFileSync(file, JSON.stringify({ version: 1, settings: {}, notes: notes.map((n) => ({ title: n.id, open: true, ...n })) }));
   const app = await _electron.launch({
     executablePath: require('electron'),
-    args: ['-r', path.join(__dirname, 'tray-hook.js'), root, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
+    args: ['-r', path.join(__dirname, 'app-hook.js'), root, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
     env: { ...process.env, MEMO_DATA_DIR: data, ...env },
   });
   const page = (id) => app.windows().find((w) => w.url().endsWith(`id=${id}`));
@@ -326,34 +326,51 @@ test('글씨체: 고르면 모든 메모의 글에 적용되고 글꼴 파일이
     await until(() => JSON.parse(fs.readFileSync(path.join(data, 'notes.json'), 'utf8')).settings.font === 'gaegu', '설정 저장');
   }));
 
-test('업데이트 확인: 최신, 새 버전(예·아니오), 실패를 각각 안내한다', opts, () =>
-  withApp([{ id: 'a' }], async ({ app }) => {
-    const check = (reply, response = 0) => app.evaluate(async ({ app: a, net, dialog, shell, Menu }, { reply: r, response: answer }) => {
-      a.getVersion = () => '1.8.0';
-      const seen = { opened: [] };
-      net.fetch = async () => { if (!r) throw new Error('오프라인'); return { ok: true, status: 200, json: async () => ({ tag_name: r }) }; };
-      dialog.showMessageBox = async (o) => { Object.assign(seen, o); return { response: answer }; };
-      shell.openExternal = async (url) => { seen.opened.push(url); };
-      let template;
+test('업데이트: 트레이에서 확인하고, 내려받는 동안 진행을 보여 준 뒤 설치한다', opts, () =>
+  withApp([{ id: 'a' }], async ({ app, page, saved }) => {
+    await app.evaluate(({ dialog }) => {
+      const u = global.testUpdater;
+      global.asked = [];
+      dialog.showMessageBox = async (o) => { global.asked.push(o.message); return { response: 0 }; };
+      u.checkForUpdates = async () => ({ isUpdateAvailable: global.fresh, updateInfo: { version: '9.9.9' }, cancellationToken: { cancel: () => global.stop(new Error('cancelled')) } });
+      u.downloadUpdate = () => new Promise((done, stop) => { global.done = done; global.stop = stop; });
+      u.quitAndInstall = () => { global.installed = true; };
+    });
+    const click = (fresh) => app.evaluate(({ Menu }, v) => {
+      global.fresh = v;
       const build = Menu.buildFromTemplate;
+      let template;
       Menu.buildFromTemplate = (t) => { template = t; return build(t); };
       global.testTray.popUpContextMenu = () => {};
       global.testTray.emit('right-click');
       Menu.buildFromTemplate = build;
-      await template.find((i) => i.label === '업데이트 확인').click();
-      return seen;
-    }, { reply, response });
-    const same = await check('v1.8.0');
-    assert.match(same.message, /최신 버전입니다/);
-    assert.deepEqual(same.opened, []);
-    const yes = await check('v1.9.0', 0);
-    assert.match(yes.message, /1\.9\.0[\s\S]*업데이트를 진행하시겠습니까/);
-    assert.deepEqual(yes.buttons, ['예', '아니오']);
-    assert.deepEqual(yes.opened, ['https://github.com/susu418/memo/releases/latest']);
-    assert.deepEqual((await check('v1.9.0', 1)).opened, []);
-    const failed = await check(null);
-    assert.match(failed.message, /확인하지 못했습니다/);
-    assert.deepEqual(failed.opened, []);
+      template.find((i) => i.label === '업데이트 확인').click();
+    }, fresh);
+    const progress = () => app.windows().find((w) => w.url().includes('update.html'));
+    await click(false);
+    await until(() => app.evaluate(() => /최신 버전입니다/.test(global.asked[0])), '최신 안내');
+    // 취소하면 조용히 멈춘다
+    await click(true);
+    await until(() => progress(), '진행 창');
+    await progress().evaluate(() => { setTimeout(() => document.querySelector('#cancel').click(), 50); });
+    await until(() => !progress(), '취소하면 닫힘');
+    await wait(200);
+    assert.equal(await app.evaluate(() => !!global.installed), false);
+    assert.equal(await app.evaluate(() => global.asked.length), 2);
+    // 다시 받아 끝까지 진행. 받는 동안 고친 메모도 설치 전에 저장된다
+    await click(true);
+    await until(() => progress(), '진행 창');
+    await until(async () => {
+      await app.evaluate(() => { global.testUpdater.emit('download-progress', { percent: 45.6 }); });
+      return (await progress().textContent('#percent')) === '45%';
+    }, '진행률');
+    assert.match(await progress().textContent('#text'), /9\.9\.9/);
+    if (process.env.SHOTS) await progress().screenshot({ path: path.join(process.env.SHOTS, 'update.png') });
+    await page('a').fill('#title', '받는 중에 고침');
+    await app.evaluate(() => { global.done(); });
+    await until(() => app.evaluate(() => global.installed), '설치');
+    assert.equal(saved()[0].title, '받는 중에 고침');
+    assert.equal(progress(), undefined);
   }));
 
 test('저장 실패는 회복된 뒤 다시 실패하면 또 알린다', opts, () =>

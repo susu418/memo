@@ -1,9 +1,9 @@
 'use strict';
-const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, dialog, globalShortcut, nativeTheme, net, protocol, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, dialog, globalShortcut, nativeTheme, powerMonitor, protocol, shell } = require('electron');
 const path = require('node:path');
 const { Store } = require('./store');
 const { findSources, readSource } = require('./importer');
-const { isNewer, latestVersion, RELEASE_PAGE } = require('./updates');
+const { createUpdates } = require('./updates');
 const { layoutKey, findPlace, withPlace, same } = require('./placement');
 
 const ICON = path.join(__dirname, 'icon.png');
@@ -23,7 +23,7 @@ let quitting = false;
 let saveErrorShown = false;
 let retryTimer = null;
 let listTimer = null;
-let checkingUpdate = false;
+let updates;
 const noteWins = new Map(); // 메모 id → 창
 const placers = new Map(); // 메모 id → { place, commit, cancel }
 const notifications = new Set(); // 표시 중 GC 방지
@@ -244,32 +244,50 @@ function setAutoStart(on) {
   if (app.isPackaged) app.setLoginItemSettings({ ...loginOptions(), openAtLogin: on });
 }
 
-// 트레이 메뉴에서 누를 때만 확인한다. 설치 파일은 릴리즈 페이지에서 직접 내려받는다
-async function checkUpdate() {
-  if (checkingUpdate) return;
-  checkingUpdate = true;
-  const ask = (options) => dialog.showMessageBox({ type: 'info', title: '업데이트 확인', buttons: ['확인'], noLink: true, ...options });
-  const current = app.getVersion();
-  try {
-    let latest;
-    try {
-      latest = await latestVersion((...args) => net.fetch(...args));
-    } catch (e) {
-      await ask({ type: 'error', message: '업데이트를 확인하지 못했습니다.', detail: `인터넷 연결을 확인하고 다시 시도해 주세요.\n\n${e.message}` });
-      return;
-    }
-    if (!isNewer(latest, current)) {
-      await ask({ message: '최신 버전입니다.', detail: `현재 버전: ${current}` });
-      return;
-    }
-    const { response } = await ask({
-      type: 'question', buttons: ['예', '아니오'], defaultId: 0, cancelId: 1,
-      message: `새 버전(${latest})이 있습니다.\n업데이트를 진행하시겠습니까?`, detail: `현재 버전: ${current}\n‘예’를 누르면 내려받는 페이지가 열립니다.`,
-    });
-    if (response === 0) await shell.openExternal(RELEASE_PAGE);
-  } finally {
-    checkingUpdate = false;
-  }
+// 업데이트를 내려받는 동안 보이는 창. 닫으면 취소한다
+function openProgress(version, onCancel) {
+  const win = new BrowserWindow({
+    width: 380, height: 170, useContentSize: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, show: false,
+    autoHideMenuBar: true, icon: ICON, backgroundColor: backgroundColor(), title: '메모 업데이트', webPreferences,
+  });
+  win.removeMenu();
+  secure(win);
+  win.loadFile(path.join(__dirname, 'ui/update.html'), { query: { version } });
+  win.once('ready-to-show', () => win.show());
+  win.on('closed', onCancel);
+  const alive = () => !win.isDestroyed();
+  return {
+    set: (percent) => { if (alive()) { win.webContents.send('update:progress', percent); win.setProgressBar(percent / 100); } },
+    focus: () => { if (alive()) win.focus(); },
+    close: () => { win.removeListener('closed', onCancel); if (alive()) win.destroy(); },
+  };
+}
+
+function initUpdates() {
+  updates = createUpdates({
+    updater: require('electron-updater').autoUpdater,
+    version: app.getVersion(),
+    ask: (options) => dialog.showMessageBox({ type: 'info', title: '업데이트 확인', buttons: ['확인'], noLink: true, ...options }),
+    openPage: (url) => shell.openExternal(url),
+    openProgress,
+    save: () => { commitPlaces(); return store.flush(); },
+    skipped: () => store.settings.skipUpdate,
+    skip: (version) => { store.setSettings({ skipUpdate: version }); store.save(); },
+  });
+  if (!app.isPackaged) return;
+  // 켜고 1분 뒤, 그 뒤로는 하루에 한 번. 절전했다 깨어나거나 확인에 실패해도 한 시간 안에 다시 본다
+  let last = 0;
+  let running = false;
+  const auto = async () => {
+    if (running || Date.now() - last < 86400000) return;
+    running = true;
+    // 글을 쓰는 중에 창이 떠서 Enter로 잘못 눌리지 않도록 잠시 손을 뗄 때까지 기다린다
+    while (powerMonitor.getSystemIdleTime() < 10) await new Promise((r) => setTimeout(r, 3000));
+    if (await updates.check({ auto: true })) last = Date.now();
+    running = false;
+  };
+  setTimeout(auto, 60000);
+  setInterval(auto, 3600000);
 }
 
 function buildTray() {
@@ -282,7 +300,7 @@ function buildTray() {
     { type: 'separator' },
     { label: '윈도우 시작 시 자동 실행', type: 'checkbox', checked: autoStartOn(), enabled: app.isPackaged, click: (i) => setAutoStart(i.checked) },
     { label: '저장 폴더 열기', click: () => shell.openPath(app.getPath('userData')) },
-    { label: '업데이트 확인', click: checkUpdate },
+    { label: '업데이트 확인', click: () => updates.check() },
     { type: 'separator' },
     { label: '종료', click: () => app.quit() },
   ]));
@@ -436,6 +454,7 @@ if (!app.requestSingleInstanceLock()) {
       return image ? new Response(image.data, { headers: { 'content-type': image.type } }) : new Response(null, { status: 404 });
     });
     registerIpc();
+    initUpdates();
     buildTray();
     for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, onLayoutChange);
     nativeTheme.on('updated', () => { for (const w of BrowserWindow.getAllWindows()) w.setBackgroundColor(backgroundColor()); });

@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+<title>메모 업데이트</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="update.css">
+</head>
+<body>
+<div id="text"></div>
+<div class="line"><progress id="bar" max="100" value="0" aria-labelledby="text"></progress><span id="percent">0%</span></div>
+<div class="line"><span class="hint">받는 동안에도 메모를 계속 쓸 수 있습니다.</span><button id="cancel">취소</button></div>
+<script src="update.js"></script>
+</body>
+</html>

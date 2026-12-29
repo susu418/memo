@@ -22,5 +22,6 @@ contextBridge.exposeInMainWorld('memo', {
   setSettings: (patch) => ipcRenderer.send('settings:update', patch),
   onListChanged: (fn) => ipcRenderer.on('list:changed', () => fn()),
   onReopened: (fn) => ipcRenderer.on('note:reopened', () => fn()),
+  onProgress: (fn) => ipcRenderer.on('update:progress', (_e, percent) => fn(percent)),
   onSettings: (fn) => ipcRenderer.on('settings:changed', (_e, s) => fn(s)),
 });
