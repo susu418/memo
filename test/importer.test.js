@@ -70,6 +70,26 @@ test('HTML: 체크박스는 ☐ ☑ 글자로, 이미지는 따로 꺼낸다', (
   assert.equal(r.lostImages, 1);
 });
 
+// 실제 위메모가 저장하는 체크리스트 모양
+const task = (done, html) => `<li data-checked="${done}" data-type="taskItem"><label><input type="checkbox"${done ? ' checked="checked"' : ''}><span></span></label><div>${html}</div></li>`;
+
+test('위메모 체크리스트는 할 일로, 나머지 글은 본문으로 나눈다', () => {
+  const r = parseHtml(`<p>앞</p><ul data-type="taskList">${task(false, '<p><strong>가</strong> 나</p>')}${task(true, '<p>다</p><p><u>라</u></p>')}${task(false, '<p></p>')}</ul><p>뒤</p>`);
+  assert.equal(r.text, '앞\n뒤');
+  assert.deepEqual(r.todos, [{ text: '가 나', done: false, marks: [[0, 1, 1]] }, { text: '다 라', done: true, marks: [[2, 1, 4]] }]);
+  assert.deepEqual(parseHtml('<p>가</p>').todos, []);
+});
+
+test('위메모 체크리스트: 하위 항목도 따로 할 일이 되고 상위 항목의 글과 섞이지 않는다', () => {
+  const r = parseHtml(`<ul data-type="taskList">${task(true, `<p>상위</p><ul data-type="taskList">${task(false, '<p>하위</p>')}</ul>`)}</ul>`);
+  assert.equal(r.text, '');
+  assert.deepEqual(r.todos.map((t) => [t.text, t.done]), [['상위', true], ['하위', false]]);
+});
+
+test('위메모 숫자 목록은 번호를 붙인다', () => {
+  assert.equal(parseHtml('<ol class="ordered-list"><li><p>가</p><ul><li><p>안</p></li></ul></li><li><p>나</p></li></ol><ol start="5"><li>다</li></ol>').text, '1. 가\n• 안\n2. 나\n5. 다');
+});
+
 test('스티키 메모: 서식 기호를 구간으로 바꾸고 문단 표시는 없앤다', () => {
   const r = parseSticky([line(1, '\\b 굵게\\b0  보통'), line(2, '\\i 기\\ul 울\\i0\\ul0  \\strike 취\\strike0'), line(3, ''), `\\id=${guid(4)}\\l 목록\\l0 `].join('\n'));
   assert.equal(r.text, '굵게 보통\n기울 취\n\n• 목록');
@@ -108,6 +128,15 @@ test('위메모를 읽어 가져온다', () => {
   assert.deepEqual([n.title, n.body, n.bodyMarks, n.color, n.open], ['회의', '가', [[0, 1, 1]], 'green', false]);
   assert.equal(n.createdAt, new Date(2026, 11, 29, 13, 46, 39).getTime());
   assert.equal(n.updatedAt, n.createdAt);
+  s.flush();
+});
+
+test('체크리스트만 있는 위메모도 할 일로 가져온다', () => {
+  const root = temp();
+  makeWememo(root, [{ body: `<ul data-type="taskList">${task(true, '<p>가</p>')}</ul>` }]);
+  const s = new Store(temp());
+  assert.equal(s.importNotes(readSource(source({ APPDATA: root }, '위메모'))).added, 1);
+  assert.deepEqual(s.notes[0].todos, [{ text: '가', done: true }]);
   s.flush();
 });
 

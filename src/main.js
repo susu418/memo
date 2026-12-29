@@ -193,7 +193,7 @@ async function importNotes() {
   }
   if (!found.length) {
     await ask(failed.length ? { type: 'error', message: '메모를 가져오지 못했습니다.', detail: failed.join('\n') }
-      : { message: '새로 가져올 메모가 없습니다.', detail: '이미 가져온 메모는 휴지통에 있어도 다시 가져오지 않습니다.' });
+      : { message: '새로 가져올 메모가 없습니다.', detail: '이미 가져온 메모는 휴지통에 있어도 다시 가져오지 않습니다. 다시 가져오려면 휴지통에서 영구 삭제하세요.' });
     return;
   }
   const buttons = found.length > 1 ? ['모두 가져오기', ...found.map((f) => `${f.name}만`), '취소'] : ['가져오기', '취소'];
