@@ -54,6 +54,7 @@ function normalize(raw) {
     images: Array.isArray(raw.images) ? raw.images.filter(isImageName) : [],
     createdAt: raw.createdAt || Date.now(),
     updatedAt: raw.updatedAt || Date.now(),
+    ...(typeof raw.source === 'string' && { source: raw.source }), // 다른 프로그램에서 가져온 메모의 원본 표시
   };
   for (const [k, ok] of Object.entries(EDITABLE)) if (k in raw && ok(raw[k])) n[k] = raw[k];
   n.todos = cleanTodos(n.todos);
@@ -129,6 +130,29 @@ class Store {
     this.notes.push(n);
     this.save();
     return n;
+  }
+
+  // 다른 프로그램에서 읽은 메모 중 새로 가져올 것. 이미 가져온 메모(휴지통 포함)와 빈 메모는 뺀다
+  newItems(items) {
+    const known = new Set(this.notes.map((n) => n.source));
+    return items.filter((i) => !known.has(i.source) && !this.isEmpty({ todos: [], ...i }));
+  }
+
+  importNotes(items, now = Date.now()) {
+    const result = { added: 0, lostImages: 0, lostAlarms: 0 };
+    for (const item of this.newItems(items)) {
+      const n = normalize({ ...item, images: [], notified: !!item.due && item.due <= now }); // 지난 알림은 울리지 않는다
+      result.lostImages += item.lostImages;
+      for (const image of item.images) {
+        try { n.images.push(this.images.add(typeof image === 'string' ? fs.readFileSync(image) : image)); } catch { result.lostImages++; }
+      }
+      if (item.lostAlarm) result.lostAlarms++;
+      if (this.isEmpty(n)) continue; // 이미지를 하나도 못 읽은 이미지 메모
+      this.notes.push(n);
+      result.added++;
+    }
+    if (result.added) this.save();
+    return result;
   }
 
   update(id, patch) {

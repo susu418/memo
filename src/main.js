@@ -2,6 +2,7 @@
 const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, dialog, globalShortcut, nativeTheme, protocol, shell } = require('electron');
 const path = require('node:path');
 const { Store } = require('./store');
+const { findSources, readSource } = require('./importer');
 const { layoutKey, findPlace, withPlace, same } = require('./placement');
 
 const ICON = path.join(__dirname, 'icon.png');
@@ -169,6 +170,52 @@ function showList() {
   listWin.on('closed', () => { listWin = null; });
 }
 
+// 위메모와 스티키 메모에서 가져오기. 가져온 메모는 바탕화면에 띄우지 않고 목록에만 더한다
+async function importNotes() {
+  const ask = (options) => {
+    const o = { type: 'info', title: '메모 가져오기', buttons: ['확인'], noLink: true, ...options };
+    return listWin ? dialog.showMessageBox(listWin, o) : dialog.showMessageBox(o);
+  };
+  const sources = findSources();
+  if (!sources.length) {
+    await ask({ message: '가져올 프로그램을 찾지 못했습니다.', detail: '이 컴퓨터에 위메모나 윈도우 스티키 메모의 저장 파일이 없습니다.' });
+    return;
+  }
+  const found = [];
+  const failed = [];
+  for (const s of sources) {
+    try {
+      const items = store.newItems(readSource(s));
+      if (items.length) found.push({ name: s.name, items });
+    } catch (e) {
+      failed.push(`${s.name}를 읽지 못했습니다: ${e.message}`);
+    }
+  }
+  if (!found.length) {
+    await ask(failed.length ? { type: 'error', message: '메모를 가져오지 못했습니다.', detail: failed.join('\n') }
+      : { message: '새로 가져올 메모가 없습니다.', detail: '이미 가져온 메모는 휴지통에 있어도 다시 가져오지 않습니다.' });
+    return;
+  }
+  const buttons = found.length > 1 ? ['모두 가져오기', ...found.map((f) => `${f.name}만`), '취소'] : ['가져오기', '취소'];
+  const { response } = await ask({
+    type: 'question', buttons, defaultId: 0, cancelId: buttons.length - 1,
+    message: `${found.map((f) => `${f.name} ${f.items.length}개`).join(', ')}를 가져올까요?`,
+    detail: ['원래 프로그램의 메모는 바뀌지 않습니다.', ...failed].join('\n'),
+  });
+  if (response === buttons.length - 1) return;
+  const chosen = response === 0 ? found : [found[response - 1]];
+  const r = store.importNotes(chosen.flatMap((f) => f.items));
+  refreshList();
+  await ask({
+    message: `메모 ${r.added}개를 가져왔습니다.`,
+    detail: [
+      '목록에서 메모를 누르면 열립니다.',
+      r.lostImages && `이미지 ${r.lostImages}개는 읽지 못해 빠졌습니다.`,
+      r.lostAlarms && `알림 ${r.lostAlarms}개는 날짜를 알 수 없어 빠졌습니다.`,
+    ].filter(Boolean).join('\n'),
+  });
+}
+
 function showAllNotes() {
   for (const n of store.notes) if (n.open) openNote(n.id, { focus: false });
 }
@@ -290,6 +337,7 @@ function registerIpc() {
     refreshList();
   });
   ipcMain.on('list:show', showList);
+  ipcMain.handle('notes:import', importNotes);
   ipcMain.handle('list:get', () => ({ notes: store.notes, settings: store.settings }));
   ipcMain.on('settings:font', (_e, size) => {
     if (!Number.isFinite(size)) return;

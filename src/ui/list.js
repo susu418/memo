@@ -67,6 +67,10 @@ async function reload() { ({ notes } = await memo.list()); render(); }
 $('tabs').onclick = (e) => { if (e.target.dataset.tab) { tab = e.target.dataset.tab; render(); } };
 $('search').oninput = render;
 $('new').onclick = () => memo.create();
+$('import').onclick = async () => { // 처리하는 동안 두 번 눌리지 않게 한다
+  $('import').disabled = true;
+  try { await memo.importNotes(); } finally { $('import').disabled = false; }
+};
 $('empty').onclick = () => memo.remove(null);
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey && !e.altKey && e.code === 'KeyN') { e.preventDefault(); memo.create(); }

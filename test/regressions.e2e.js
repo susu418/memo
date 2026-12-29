@@ -15,14 +15,14 @@ async function until(fn, what, ms = 8000) {
 }
 
 // 준비된 메모로 앱을 띄우고, 끝나면 정리한다
-async function withApp(notes, fn) {
+async function withApp(notes, fn, env = {}) {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'memo-reg-'));
   const file = path.join(data, 'notes.json');
   fs.writeFileSync(file, JSON.stringify({ version: 1, settings: {}, notes: notes.map((n) => ({ title: n.id, open: true, ...n })) }));
   const app = await _electron.launch({
     executablePath: require('electron'),
     args: [root, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
-    env: { ...process.env, MEMO_DATA_DIR: data },
+    env: { ...process.env, MEMO_DATA_DIR: data, ...env },
   });
   const page = (id) => app.windows().find((w) => w.url().endsWith(`id=${id}`));
   const list = () => app.windows().find((w) => w.url().includes('list.html'));
@@ -229,3 +229,51 @@ test('종료할 때 저장하지 못하면 알리고, 취소하면 계속 실행
     assert.equal(saved()[0].title, '마지막 수정');
     assert.equal(saved()[0].open, true);
   }));
+
+test('위메모를 목록 창에서 가져오고, 취소하면 아무것도 바꾸지 않는다', opts, async () => {
+  const { DatabaseSync } = require('node:sqlite');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'memo-src-'));
+  fs.mkdirSync(path.join(root, 'wememo'));
+  const db = new DatabaseSync(path.join(root, 'wememo', 'db.sqlite'));
+  db.exec(`CREATE TABLE memo (memoId INTEGER PRIMARY KEY, title TEXT, body TEXT, color TEXT, alarm TEXT, created TEXT);
+    INSERT INTO memo VALUES (1, '시험 메모', '<p><strong>굵게</strong> 보통</p><p>둘째 줄</p>', '#DEFFA5', NULL, '2026-12-29 13:46:39')`);
+  db.close();
+  await withApp([{ id: 'a' }], async ({ app, list, saved }) => {
+    // 확인창을 대신 눌러 주고, 띄운 문구를 모은다
+    const answer = (label) => app.evaluate(({ dialog }, want) => {
+      global.shown = [];
+      dialog.showMessageBox = async (_win, o) => {
+        global.shown.push(`${o.message} ${o.detail ?? ''}`);
+        return { response: Math.max(0, o.buttons.indexOf(want)) };
+      };
+    }, label);
+    const shown = () => app.evaluate(() => global.shown);
+    await answer('취소');
+    await list().click('#import');
+    await until(async () => (await shown()).length === 1, '확인창');
+    assert.match((await shown())[0], /위메모 1개/);
+    await wait(500);
+    assert.equal(await list().locator('.card').count(), 1);
+
+    await answer('가져오기');
+    await list().click('#import');
+    await until(async () => (await shown()).length === 2, '결과 안내');
+    assert.match((await shown())[1], /1개를 가져왔습니다/);
+    await until(async () => (await list().textContent('#list')).includes('시험 메모'), '목록 반영');
+    await until(() => saved().length === 2, '저장');
+    await list().click('.card:has-text("시험 메모") .main');
+    const opened = () => app.windows().find((w) => w.url().includes(saved().find((n) => n.title === '시험 메모').id));
+    await until(opened, '가져온 메모 열기');
+    await until(async () => (await opened().locator('#body b').count()) === 1, '굵게 표시');
+    if (process.env.SHOTS) {
+      await list().screenshot({ path: path.join(process.env.SHOTS, 'import-list.png') });
+      await opened().screenshot({ path: path.join(process.env.SHOTS, 'import-note.png') });
+    }
+
+    await answer('가져오기');
+    await list().click('#import');
+    await until(async () => (await shown()).length === 1, '새 메모 없음 안내');
+    assert.match((await shown())[0], /새로 가져올 메모가 없습니다/);
+  }, { APPDATA: root, LOCALAPPDATA: root });
+  fs.rmSync(root, { recursive: true, force: true });
+});
